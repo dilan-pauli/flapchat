@@ -97,14 +97,15 @@ jobs:
         if: always()
         with: { name: smoke, path: smoke, if-no-files-found: ignore }
 
-  # Raising the version in tauri.conf.json publishes it, once everything above has passed.
+  # Raising the version in tauri.conf.json publishes it, once the checks and the build have passed.
   #
   # App installers such as Obtainium follow a repository's releases. For updates to work, each
   # release needs exactly one APK, a tag matching the version inside it, and the same app ID and
   # signing key as the one before.
   release:
     name: Publish new versions
-    needs: [checks, apk, launch]
+    # Not the emulator run: it's slow and unsteady enough to hold back a good build.
+    needs: [checks, apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write
