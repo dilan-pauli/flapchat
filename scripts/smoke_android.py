@@ -122,9 +122,14 @@ class Phone:
         return None
 
     def tap(self, name: str):
-        x, y = self.until(f"“{name}” on screen", lambda: self.find(name))
+        def still():
+            """Where it is, once it has stopped moving."""
+            first = self.find(name)
+            return first if first and first == self.find(name) else None
+
+        x, y = self.until(f"“{name}” on screen", still)
         adb("shell", "input", "tap", str(x), str(y))
-        print(f"  tapped {name}")
+        print(f"  tapped {name} at {x},{y}")
 
     def type(self, text: str):
         """Taps keys on Android's stock keyboard. Injected key presses are no substitute: they
