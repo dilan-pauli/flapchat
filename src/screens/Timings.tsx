@@ -60,7 +60,7 @@ export function Timings() {
             Check storage
           </button>
           <p>{results.storage}</p>
-          <button onClick={() => run("link", async () => ((location.href = await device.diagnostics.returnLink()), "Waiting…"))}>
+          <button onClick={() => run("link", async () => (await device.diagnostics.returnLink(), "Waiting…"))}>
             Check sign-in link
           </button>
           <p>{results.link}</p>

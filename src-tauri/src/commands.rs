@@ -26,7 +26,7 @@ pub struct CaptionInput {
     top: f32,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn identity(app: AppHandle) -> Result<Identity, Failure> {
     Ok(app.native_platform().identity()?)
 }

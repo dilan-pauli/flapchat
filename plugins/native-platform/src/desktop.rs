@@ -50,6 +50,10 @@ impl<R: Runtime> Backend<R> {
         Err(Error::Unsupported)
     }
 
+    pub fn visit_return_link(&self) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
+
     pub fn on_return(
         &self,
         _handler: impl Fn(String) + Send + Sync + 'static,

@@ -33,7 +33,7 @@ pub async fn check_https(server: String) -> Result<String, Failure> {
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn check_storage(app: AppHandle) -> Result<bool, Failure> {
     const KEY: &str = "diagnostics";
     let platform = app.native_platform();
@@ -43,10 +43,10 @@ pub fn check_storage(app: AppHandle) -> Result<bool, Failure> {
     Ok(kept && platform.secret(KEY)?.is_none())
 }
 
-/// The link a sign-in page would use to come back. Opening it should return to the app.
-#[tauri::command]
-pub fn check_return_link(app: AppHandle) -> Result<String, Failure> {
-    Ok(app.native_platform().identity()?.return_url())
+/// Follows the link a sign-in page would use to come back. `returned` fires if it worked.
+#[tauri::command(async)]
+pub fn check_return_link(app: AppHandle) -> Result<(), Failure> {
+    Ok(app.native_platform().visit_return_link()?)
 }
 
 /// Tells the page a link came back, without passing the link on: it can carry sign-in codes.

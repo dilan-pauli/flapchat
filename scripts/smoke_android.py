@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Runs the whole loop on a connected phone or emulator: shoot, caption, send, view, gone.
 
-Controls are found by their accessible names, so this also checks that a screen reader can
-reach them. Fails on any crash or missing step, leaving screenshots and the log behind.
+Then checks HTTPS, secure storage and the sign-in return link. Controls are found by their
+accessible names, so this also checks that a screen reader can reach them. Fails on a crash,
+a missing step or a wrong picture, leaving screenshots and the log behind.
+
+Needs an app built with VITE_TIMING=1.
 
 Usage: smoke_android.py app.apk [--out folder] [--wait seconds-per-step]
 """
@@ -10,10 +13,12 @@ Usage: smoke_android.py app.apk [--out folder] [--wait seconds-per-step]
 import argparse
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+import zlib
 from pathlib import Path
 
 
@@ -26,6 +31,42 @@ def adb(*args: str, binary: bool = False, check: bool = True):
 
 class Failure(Exception):
     pass
+
+
+class Screen:
+    """What was on screen, sampled across the middle, where only the picture and caption are."""
+
+    def __init__(self, raw: bytes):
+        self.width, self.height = struct.unpack("<II", raw[:8])
+        self.pixels = raw[len(raw) - self.width * self.height * 4 :]
+        columns = [self.width * i // 32 for i in range(2, 31)]
+        rows = [self.height * i // 200 for i in range(30, 160)]
+        self.rows = [[self.at(x, y) for x in columns] for y in rows]
+
+    def at(self, x: int, y: int) -> bytes:
+        start = (y * self.width + x) * 4
+        return self.pixels[start : start + 3]
+
+    def contrast(self) -> int:
+        """Between the darkest and brightest samples. An empty screen has none."""
+        light = [sum(pixel) // 3 for row in self.rows for pixel in row]
+        return max(light) - min(light)
+
+    def differences(self, other: "Screen") -> list[float]:
+        """How far apart each row is, from 0 to 255."""
+        return [
+            sum(abs(a - b) for one, two in zip(mine, theirs) for a, b in zip(one, two)) / len(mine) / 3
+            for mine, theirs in zip(self.rows, other.rows)
+        ]
+
+    def png(self) -> bytes:
+        def chunk(kind: bytes, body: bytes) -> bytes:
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+        stride = self.width * 4
+        lines = b"".join(b"\0" + self.pixels[y * stride : (y + 1) * stride] for y in range(self.height))
+        header = struct.pack(">IIBBBBB", self.width, self.height, 8, 6, 0, 0, 0)
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(lines, 1)) + chunk(b"IEND", b"")
 
 
 class Phone:
@@ -54,15 +95,15 @@ class Phone:
         print("  " + self.until(what, look).split("CameraLayer: ")[-1])
 
     def find(self, name: str):
-        """The centre of the control whose name starts with `name`, if it's on screen."""
+        """The centre of whatever has an accessible name matching the pattern `name`, if on screen."""
         dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
         if "<hierarchy" not in dump:
             return None
         tree = ET.fromstring(dump[dump.index("<hierarchy") : dump.rindex(">") + 1])
         for node in tree.iter("node"):
-            label = node.get("content-desc") or node.get("text") or ""
+            labels = [node.get(kind, "").strip() for kind in ("content-desc", "text", "hint")]
             left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds", "0 0 0 0")))
-            if label.startswith(name) and right > left and bottom > top:
+            if any(re.fullmatch(name, label) for label in labels) and right > left and bottom > top:
                 return (left + right) // 2, (top + bottom) // 2
         return None
 
@@ -71,26 +112,43 @@ class Phone:
         adb("shell", "input", "tap", str(x), str(y))
         print(f"  tapped {name}")
 
-    def screenshot(self, name: str):
+    def see(self, name: str):
+        self.until(f"“{name}” on screen", lambda: self.find(name))
+        print(f"  saw {name}")
+
+    def screenshot(self, name: str) -> Screen:
         time.sleep(1)
+        screen = Screen(adb("exec-out", "screencap", binary=True))
         self.shots += 1
-        (self.out / f"{self.shots}-{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        (self.out / f"{self.shots}-{name}.png").write_bytes(screen.png())
+        return screen
+
+
+def expect(what: str, value: float, ok: bool):
+    print(f"  {what}: {value:.1f}")
+    if not ok:
+        raise Failure(f"{what} was {value:.1f}")
 
 
 def loop(phone: Phone):
     phone.logged("first live frame")
-    phone.until("the camera screen", lambda: phone.find("Take photo"))
-    phone.screenshot("camera")
+    phone.see("Take photo")
+    contrast = phone.screenshot("camera").contrast()
+    expect("contrast of the live camera", contrast, contrast > 20)
 
     phone.tap("Take photo")
     phone.logged("shot 1 frozen")
     phone.logged("shot 1 ready")
+    phone.see("Edit photo")
+    plain = phone.screenshot("frozen")
     phone.tap("Edit photo")
     time.sleep(2)
     adb("shell", "input", "text", "hello%sfrom%sthe%ssmoke%stest")
     phone.screenshot("typing")
     adb("shell", "input", "keyevent", "BACK")
-    phone.screenshot("captioned")
+    captioned = phone.screenshot("captioned")
+    bar = [row for row, by in enumerate(captioned.differences(plain)) if by > 12]
+    expect("rows changed by the caption", len(bar), 2 <= len(bar) <= 20)
 
     phone.tap("Send to")
     phone.tap("Robin")
@@ -99,13 +157,31 @@ def loop(phone: Phone):
     phone.logged("shot 1 finished")
 
     phone.tap("Inbox, 1 waiting")
-    phone.tap("R Robin")
-    phone.screenshot("viewing")
-    phone.until("the snap to be gone", lambda: phone.find("Nothing waiting"))
+    phone.tap("Robin.+")
+    off = phone.screenshot("viewing").differences(captioned)
+    expect("opened photo, average difference from what was sent", sum(off) / len(off), sum(off) / len(off) < 6)
+    in_bar = sum(off[row] for row in bar) / len(bar)
+    expect("the same within the caption", in_bar, in_bar < 12)
+    phone.see("Nothing waiting.*")
     phone.screenshot("burned")
+    phone.tap("Back to camera")
+
+
+def device_checks(phone: Phone):
+    phone.tap("slowest frame.*")
+    phone.tap("Check storage")
+    phone.see("Secure storage works.*")
+    phone.tap("Check sign-in link")
+    phone.see("Came back.*")
+    phone.tap("Homeserver address|matrix.example.org")
+    adb("shell", "input", "text", "matrix-client.matrix.org")
+    adb("shell", "input", "keyevent", "ENTER")
+    phone.see(r"\d+ Matrix versions.*")
+    phone.screenshot("checks")
 
 
 def main() -> int:
+    sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--out", type=Path, default=Path("smoke"))
@@ -124,12 +200,13 @@ def main() -> int:
     phone = Phone(app, args.wait, args.out)
     try:
         loop(phone)
+        device_checks(phone)
     except (Failure, RuntimeError) as problem:
         phone.screenshot("failure")
         log = adb("logcat", "-d")
         (args.out / "logcat.txt").write_text(log)
-        (args.out / "screen.xml").write_text(adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False))
-        useful = re.compile(r"FATAL|AndroidRuntime|CameraLayer|CameraX|Tauri|chromium|RustStd|DEBUG +:")
+        print("On screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)))
+        useful = re.compile(r"FATAL|AndroidRuntime: (?!Using|Leaving|Calling|Shutting|>>)|CameraLayer|CameraX|Tauri|chromium|RustStd|DEBUG +:")
         print("\n".join([line for line in log.splitlines() if useful.search(line)][-60:]))
         print(f"\nFAILED: {problem}", file=sys.stderr)
         return 1

@@ -76,7 +76,7 @@ export interface Device {
   diagnostics: {
     https(server: string): Promise<string>;
     storage(): Promise<boolean>;
-    returnLink(): Promise<string>;
+    returnLink(): Promise<void>;
     onReturn(listener: () => void): Stop;
   };
 }

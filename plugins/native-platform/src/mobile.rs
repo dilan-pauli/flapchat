@@ -61,6 +61,10 @@ impl<R: Runtime> Backend<R> {
             .run_mobile_plugin("openBrowser", json!({ "url": url }))?)
     }
 
+    pub fn visit_return_link(&self) -> Result<(), Error> {
+        Ok(self.0.run_mobile_plugin("visitReturnLink", ())?)
+    }
+
     pub fn on_return(&self, handler: impl Fn(String) + Send + Sync + 'static) -> Result<(), Error> {
         let handler = Channel::new(move |body| {
             if let InvokeResponseBody::Json(body) = body

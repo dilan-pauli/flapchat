@@ -145,7 +145,7 @@ export const browser: Device = {
   diagnostics: {
     https: async () => "not available in a browser",
     storage: async () => false,
-    returnLink: async () => "",
+    returnLink: async () => {},
     onReturn: () => () => {},
   },
 };

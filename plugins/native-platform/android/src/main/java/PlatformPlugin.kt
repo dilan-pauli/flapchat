@@ -108,6 +108,15 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** Opens the return link the way a browser would, to check that it leads back here. */
+    @Command
+    fun visitReturnLink(invoke: Invoke) = run(invoke) {
+        activity.startActivity(
+            Intent(Intent.ACTION_VIEW, "$returnScheme:/oauth".toUri()).addCategory(Intent.CATEGORY_BROWSABLE),
+        )
+        invoke.resolve()
+    }
+
     @Command
     fun openAppSettings(invoke: Invoke) = run(invoke) {
         activity.startActivity(
