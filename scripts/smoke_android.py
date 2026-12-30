@@ -91,6 +91,8 @@ class Phone:
         while True:
             if self.app in adb("logcat", "-d", "-b", "crash"):
                 raise Failure(f"the app crashed before: {what}")
+            if f"ANR in {self.app}" in adb("logcat", "-d", "-s", "ActivityManager:E"):
+                raise Failure(f"the app stopped responding before: {what}")
             if (found := attempt()) is not None:
                 return found
             if time.monotonic() > deadline:
@@ -211,6 +213,9 @@ def main() -> int:
     adb("uninstall", app, check=False)
     adb("install", str(args.apk))
     adb("shell", "pm", "grant", app, "android.permission.CAMERA")
+    # On a slow machine the home screen can stall, and its dialog would cover the app. Crashes and
+    # stalls in the app itself are read from the log instead.
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     adb("logcat", "-b", "all", "-c", check=False)
     adb("shell", "monkey", "-p", app, "-c", "android.intent.category.LAUNCHER", "1")
 
