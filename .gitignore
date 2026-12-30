@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+*.tsbuildinfo
+test-results/
+playwright-report/
+
+# Build-time identity (name, app ID, website). Never commit the real values.
+app.local.properties
+.env*
+!app.example.properties
+
+.DS_Store

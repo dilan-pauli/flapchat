@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-shoot"
+description = "Enables the shoot command without any pre-configured scope."
+commands.allow = ["shoot"]
+
+[[permission]]
+identifier = "deny-shoot"
+description = "Denies the shoot command without any pre-configured scope."
+commands.deny = ["shoot"]

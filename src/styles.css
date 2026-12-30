@@ -1,0 +1,498 @@
+:root {
+  --ink: #14110f;
+  --ink-raised: #221d1a;
+  --paper: #fff4ee;
+  --muted: #b3a69e;
+  --ember: #ff6a4d;
+  --glass: rgba(20, 17, 15, 0.42);
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  /* Quick to leave, gentle to land. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color: var(--paper);
+  font: 400 17px/1.4 system-ui, Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Everything stays see-through: the live camera is behind the page. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ember);
+  outline-offset: 3px;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+}
+
+.surface,
+.screen {
+  position: fixed;
+  inset: 0;
+}
+
+.surface {
+  touch-action: none;
+}
+
+/* Bars ------------------------------------------------------------------ */
+
+.top-bar,
+.bottom-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  transition: opacity 140ms;
+}
+
+.top-bar {
+  top: calc(var(--safe-top) + 12px);
+}
+
+.bottom-bar {
+  bottom: calc(var(--safe-bottom) + 24px);
+}
+
+.bottom-bar.end {
+  justify-content: flex-end;
+}
+
+[data-quiet="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.round {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--glass);
+  transition: transform 160ms var(--ease);
+}
+
+.round.plain {
+  background: none;
+}
+
+.round:active,
+.primary:active {
+  transform: scale(0.94);
+}
+
+.round:disabled {
+  opacity: 0.35;
+}
+
+.round.time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--ember);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.shutter {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: 5px solid var(--paper);
+  background: rgba(255, 244, 238, 0.16);
+  transition: transform 120ms var(--ease);
+}
+
+.shutter:active {
+  transform: scale(0.88);
+}
+
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 24px;
+  border-radius: 28px;
+  background: var(--ember);
+  color: var(--ink);
+  font-weight: 650;
+  transition: transform 160ms var(--ease);
+}
+
+.primary.wide {
+  width: 100%;
+}
+
+.primary:disabled {
+  background: #3a322d;
+  color: var(--muted);
+}
+
+.quiet {
+  height: 48px;
+  color: var(--muted);
+}
+
+/* Caption --------------------------------------------------------------- */
+
+.caption {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  color: #fff;
+  text-align: center;
+  touch-action: none;
+  /* Not visibility: a hidden field can't be focused, so the keyboard would never open. */
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 260ms var(--ease);
+}
+
+.caption[data-visible="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.caption.dragging {
+  transition: none;
+}
+
+.caption-text,
+.caption textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.caption textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: none;
+  color: transparent;
+  caret-color: #fff;
+  font: inherit;
+  text-align: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Send sheet ------------------------------------------------------------ */
+
+.sheet-area {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  animation: fade 160ms;
+  background: rgba(20, 17, 15, 0.35);
+}
+
+.sheet {
+  width: 100%;
+  max-height: 75%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 22px 20px calc(var(--safe-bottom) + 20px);
+  border-radius: 28px 28px 0 0;
+  background: var(--ink);
+  animation: rise 280ms var(--ease);
+}
+
+.sheet h2 {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.sheet ul {
+  margin: 10px 0 18px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 68px;
+  text-align: left;
+  font-weight: 550;
+}
+
+.row small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.grow {
+  flex: 1;
+}
+
+.face {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--ink-raised);
+  color: var(--ember);
+  font-weight: 700;
+}
+
+.tick {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid #4b413b;
+  border-radius: 50%;
+  color: var(--ink);
+}
+
+[aria-checked="true"] .tick {
+  border-color: var(--ember);
+  background: var(--ember);
+}
+
+.tick svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Inbox ----------------------------------------------------------------- */
+
+.inbox {
+  padding: calc(var(--safe-top) + 14px) 20px 0;
+  background: var(--ink);
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 300ms var(--ease);
+  will-change: transform;
+}
+
+.inbox header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: -14px;
+}
+
+.inbox header .round {
+  transform: scaleX(-1);
+}
+
+h1 {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.unread {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--ember);
+}
+
+.empty {
+  margin-top: 16px;
+  color: var(--muted);
+}
+
+/* Viewer ---------------------------------------------------------------- */
+
+.viewer {
+  background: var(--ink);
+}
+
+.viewer img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ring {
+  position: absolute;
+  top: calc(var(--safe-top) + 16px);
+  right: 20px;
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: rgba(255, 244, 238, 0.35);
+  stroke-width: 4;
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.5));
+}
+
+.ring circle + circle {
+  stroke: var(--paper);
+  stroke-dasharray: 1;
+  animation: drain linear forwards;
+}
+
+/* Asking for the camera -------------------------------------------------- */
+
+.ask {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 0 28px calc(var(--safe-bottom) + 36px);
+  background: var(--ink);
+}
+
+.ask p {
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+
+/* Notices and test overlay ------------------------------------------------ */
+
+.notice {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: calc(var(--safe-bottom) + 132px);
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--ink-raised);
+  text-align: center;
+  animation: rise 240ms var(--ease);
+}
+
+.timings {
+  position: absolute;
+  top: calc(var(--safe-top) + 14px);
+  left: 84px;
+  right: 84px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.timings .pill {
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: var(--glass);
+}
+
+.timings [data-over="true"] {
+  color: var(--ember);
+}
+
+.timings-panel {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  margin-top: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(20, 17, 15, 0.92);
+  text-align: left;
+}
+
+.timings-panel table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.timings-panel th {
+  font-weight: 400;
+}
+
+.timings-panel td {
+  text-align: right;
+}
+
+.timings-panel button {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--ink-raised);
+}
+
+.timings-panel form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.timings-panel input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink-raised);
+  color: inherit;
+  font: inherit;
+}
+
+.timings-panel p {
+  min-height: 24px;
+  color: var(--muted);
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+}
+
+@keyframes rise {
+  from { transform: translate3d(0, 60%, 0); }
+}
+
+@keyframes drain {
+  to { stroke-dashoffset: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .sheet-area, .notice { animation: none; }
+  .inbox, .caption, .round, .primary, .shutter { transition: none; }
+}

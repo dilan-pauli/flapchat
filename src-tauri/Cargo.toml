@@ -1,0 +1,24 @@
+[package]
+name = "client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "client_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+base64 = "0.22"
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tauri-plugin-native-camera = { path = "../plugins/native-camera" }
+tauri-plugin-native-platform = { path = "../plugins/native-platform" }
+thiserror.workspace = true
+# Same TLS setup as the Matrix SDK, so the diagnostics exercise the path real requests take.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "json"] }

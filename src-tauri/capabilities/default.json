@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The app's own window",
+  "windows": ["main"],
+  "permissions": ["core:event:default", "core:app:allow-register-listener", "core:app:allow-remove-listener", "native-camera:default", "native-platform:default"]
+}

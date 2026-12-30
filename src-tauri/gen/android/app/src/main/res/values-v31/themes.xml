@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.client" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:colorBackground">@color/ink</item>
+        <item name="android:windowSplashScreenBackground">@color/ink</item>
+    </style>
+</resources>

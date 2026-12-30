@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["src-tauri", "plugins/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.13.1", features = [] }
+tauri-build = "2"
+tauri-plugin = "2"
+thiserror = "2"
+
+# Snap crypto and image work must be quick even in a test build.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

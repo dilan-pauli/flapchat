@@ -1,0 +1,14 @@
+[default]
+description = "Live preview, shutter and camera permission. Finished photos are only readable from Rust."
+permissions = [
+  "allow-state",
+  "allow-start",
+  "allow-flip",
+  "allow-shoot",
+  "allow-live",
+  "allow-discard",
+  "allow-check-permissions",
+  "allow-request-permissions",
+  "allow-register-listener",
+  "allow-remove-listener",
+]

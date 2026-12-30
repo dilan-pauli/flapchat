@@ -1,1 +1,1 @@
-# flapchat
+# View-once photos over Matrix

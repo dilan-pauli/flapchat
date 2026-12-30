@@ -1,0 +1,8 @@
+<resources>
+    <color name="ink">#14110F</color>
+    <!-- Dark from the first frame, so launch goes icon, camera, with no flash of white between. -->
+    <style name="Theme.client" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:colorBackground">@color/ink</item>
+    </style>
+</resources>

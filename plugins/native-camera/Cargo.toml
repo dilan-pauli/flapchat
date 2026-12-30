@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-native-camera"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+links = "tauri-plugin-native-camera"
+
+[dependencies]
+base64 = "0.22"
+serde.workspace = true
+tauri.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+tauri-plugin = { workspace = true, features = ["build"] }
