@@ -2,9 +2,8 @@ import { useRef, useState } from "react";
 import { useBack } from "../hooks/useBack";
 import { Close, Send } from "../icons";
 import type { RenderedCaption } from "../lib/caption";
+import { settings, TIMES } from "../lib/settings";
 import { Caption, type CaptionHandle } from "./Caption";
-
-const TIMES = [3, 5, 10];
 
 export interface Draft {
   caption: RenderedCaption | null;
@@ -14,7 +13,7 @@ export interface Draft {
 export function Editor({ keyboard, onDiscard, onNext }: { keyboard: number; onDiscard(): void; onNext(draft: Draft): void }) {
   const caption = useRef<CaptionHandle>(null);
   const [typing, setTyping] = useState(false);
-  const [seconds, setSeconds] = useState(5);
+  const [seconds, setSeconds] = useState(settings.get().seconds);
   useBack(true, () => (typing ? caption.current?.finish() : onDiscard()));
 
   return (

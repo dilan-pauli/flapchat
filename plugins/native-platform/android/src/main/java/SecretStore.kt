@@ -4,8 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import java.security.GeneralSecurityException
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -24,15 +24,21 @@ private const val TAG_BITS = 128
 internal class SecretStore(context: Context) {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
+    /**
+     * Null only if there is nothing to get. A passing fault in the phone's keystore throws
+     * instead: treating it as "nothing there" would sign the person out for good.
+     */
     fun get(name: String): String? {
         val sealed = prefs.getString(name, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
+        // Without its key a value can never be read again, for example after a restore.
+        val key = existingKey() ?: return null.also { remove(name) }
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
             cipher.updateAAD(name.toByteArray())
             String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
-        } catch (_: GeneralSecurityException) {
-            // The hardware key is gone, for example after a restore. The value is unrecoverable.
+        } catch (_: AEADBadTagException) {
+            // Sealed with a key that has since been replaced.
             remove(name)
             null
         }
@@ -53,9 +59,11 @@ internal class SecretStore(context: Context) {
         prefs.edit().remove(name).commit()
     }
 
+    private fun existingKey() =
+        KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+
     private fun key(): SecretKey {
-        val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        existingKey()?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).run {
             init(
                 KeyGenParameterSpec.Builder(

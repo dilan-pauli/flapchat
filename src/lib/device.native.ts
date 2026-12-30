@@ -1,9 +1,9 @@
 import { addPluginListener, convertFileSrc, invoke, type PluginListener } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { CameraState, Device, Insets, Permission, Shot } from "./device";
+import type { AppState, CameraState, Device, Insets, Permission, Shot } from "./device";
 
 const camera = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(`plugin:native-camera|${command}`, args);
-const platform = <T>(command: string) => invoke<T>(`plugin:native-platform|${command}`);
+const platform = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(`plugin:native-platform|${command}`, args);
 
 /** Listeners register asynchronously. This makes stopping one safe at any moment. */
 function subscribe(pending: Promise<PluginListener | (() => void)>): () => void {
@@ -24,28 +24,48 @@ export const native: Device = {
     shoot: () => camera<Shot>("shoot"),
     live: () => camera("live"),
     discard: (id) => camera("discard", { id }),
-    onReady: (listener) =>
-      subscribe(addPluginListener("native-camera", "ready", (e: { coldStartMs: number }) => listener(e.coldStartMs))),
+    onReady: (listener) => subscribe(addPluginListener("native-camera", "ready", listener)),
   },
-  snaps: {
-    send: (snap) => invoke("send_snap", { ...snap }),
-    inbox: () => invoke("inbox"),
-    photoUrl: (id) => convertFileSrc(id, "snap"),
+  state: {
+    current: () => invoke("state"),
+    onChange: (listener) => subscribe(listen<AppState>("state", (event) => listener(event.payload))),
+    restore: () => invoke("restore"),
+    setAwake: (awake) => invoke("set_awake", { awake }),
+    networkChanged: () => invoke("network_changed"),
+  },
+  signIn: {
+    find: (typed) => invoke("find_server", { typed }),
+    password: (username, password) => invoke("sign_in", { username, password }),
+    browser: (how) => invoke("sign_in_with_browser", { how }),
+    cancel: () => invoke("cancel_sign_in"),
+  },
+  account: {
+    signOut: () => invoke("sign_out"),
+    createRecoveryKey: () => invoke("create_recovery_key"),
+    useRecoveryKey: (key) => invoke("use_recovery_key", { key }),
+  },
+  photos: {
+    send: (photo) => invoke("send_photo", { ...photo }),
+    retry: (to) => invoke("retry", { to }),
+    discardFailed: (to) => invoke("discard_failed", { to }),
+    url: (id) => convertFileSrc(id, "snap"),
     reveal: (id) => invoke("reveal", { id }),
-    burn: (id) => invoke("burn", { id }),
-    onChange: (listener) => subscribe(listen("inbox-changed", listener)),
+    close: (id) => invoke("close", { id }),
+  },
+  friends: {
+    find: (typed) => invoke("find_people", { typed }),
+    add: (id) => invoke("add_friend", { id }),
+    remove: (id, block) => invoke("remove_friend", { id, block }),
+    accept: (room) => invoke("accept_invite", { room }),
+    decline: (room, block) => invoke("decline_invite", { room, block }),
   },
   insets: {
     current: () => platform<Insets>("insets"),
     onChange: (listener) => subscribe(addPluginListener("native-platform", "insets", listener)),
   },
-  appName: async () => (await invoke<{ name: string }>("identity")).name,
+  about: () => invoke("about"),
+  share: (text) => platform("share", { text }),
+  copy: (text) => platform("copy", { text }),
   openAppSettings: () => platform("open_app_settings"),
   leave: () => platform("leave"),
-  diagnostics: {
-    https: (server) => invoke("check_https", { server }),
-    storage: () => invoke("check_storage"),
-    returnLink: () => invoke("check_return_link"),
-    onReturn: (listener) => subscribe(listen("returned", listener)),
-  },
 };

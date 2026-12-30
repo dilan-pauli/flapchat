@@ -72,11 +72,6 @@ impl<R: Runtime> NativePlatform<R> {
         self.0.open_browser(url)
     }
 
-    /// Opens [`Identity::return_url`] as a browser would. Only useful for checking that it works.
-    pub fn visit_return_link(&self) -> Result<(), Error> {
-        self.0.visit_return_link()
-    }
-
     /// Calls `handler` with every link that brings someone back from the browser.
     pub fn on_return(&self, handler: impl Fn(String) + Send + Sync + 'static) -> Result<(), Error> {
         self.0.on_return(handler)

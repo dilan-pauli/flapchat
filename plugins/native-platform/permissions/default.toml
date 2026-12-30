@@ -1,7 +1,9 @@
 [default]
-description = "Screen insets, keyboard height and a shortcut to the system's app settings."
+description = "Screen insets, keyboard height, sharing and copying text, and a shortcut to the system's app settings."
 permissions = [
   "allow-insets",
+  "allow-share",
+  "allow-copy",
   "allow-open-app-settings",
   "allow-leave",
   "allow-register-listener",

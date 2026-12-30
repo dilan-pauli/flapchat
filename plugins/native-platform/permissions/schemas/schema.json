@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-copy",
+          "markdownDescription": "Enables the copy command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-copy",
+          "markdownDescription": "Denies the copy command without any pre-configured scope."
+        },
+        {
           "description": "Enables the insets command without any pre-configured scope.",
           "type": "string",
           "const": "allow-insets",
@@ -355,10 +367,22 @@
           "markdownDescription": "Denies the remove_listener command without any pre-configured scope."
         },
         {
-          "description": "Screen insets, keyboard height and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-register-listener`\n- `allow-remove-listener`",
+          "description": "Enables the share command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-share",
+          "markdownDescription": "Enables the share command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the share command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-share",
+          "markdownDescription": "Denies the share command without any pre-configured scope."
+        },
+        {
+          "description": "Screen insets, keyboard height, sharing and copying text, and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-share`\n- `allow-copy`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Screen insets, keyboard height and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-register-listener`\n- `allow-remove-listener`"
+          "markdownDescription": "Screen insets, keyboard height, sharing and copying text, and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-share`\n- `allow-copy`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

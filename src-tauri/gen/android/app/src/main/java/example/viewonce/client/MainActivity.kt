@@ -14,8 +14,9 @@ class MainActivity : TauriActivity() {
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
-    super.onCreate(savedInstanceState)
-    // The native library is loaded by now, and nothing has used the network yet.
+    // Before Rust starts, because the first thing it does is go online.
+    System.loadLibrary("client_lib")
     Tls.init(applicationContext)
+    super.onCreate(savedInstanceState)
   }
 }

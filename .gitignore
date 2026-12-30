@@ -12,3 +12,4 @@ app.local.properties
 
 .DS_Store
 smoke/
+__pycache__/

@@ -87,12 +87,15 @@ impl Account {
 
     async fn sync_once(&self) -> Result<()> {
         let since = self.journal.read().await.since.clone();
+        // Until we know we're connected, an answer now beats waiting for something to happen.
+        let online = self.status.lock().unwrap().connection == Connection::Online;
+        let patience = if online { LONG_POLL } else { Duration::ZERO };
         let mut settings = SyncSettings::new()
             .filter(v3::Filter::FilterDefinition(filter()))
             // Using this app says nothing about whether you want to chat.
             .set_presence(PresenceState::Offline);
         settings = match &since {
-            Some(since) => settings.token(since.clone()).timeout(LONG_POLL),
+            Some(since) => settings.token(since.clone()).timeout(patience),
             None => settings.timeout(FIRST_SYNC),
         };
         let response = self.client.sync_once(settings).await?;

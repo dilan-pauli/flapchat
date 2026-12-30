@@ -16,14 +16,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   apk:
-    name: Test APK
+    name: APK
     runs-on: ubuntu-latest
     env:
       # Set these as repository variables. Left empty, the neutral defaults apply.
       APP_ID: ${{ vars.APP_ID }}
       APP_NAME: ${{ vars.APP_NAME }}
       APP_WEBSITE: ${{ vars.APP_WEBSITE }}
-      VITE_TIMING: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -37,19 +36,32 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --target aarch64-linux-android && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: android }
+      # Optional. Without a key of its own, a build is signed with the shared one in the repository.
+      - name: Unpack the private signing key
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            base64 --decode <<< "$KEYSTORE" > "$RUNNER_TEMP/signing.keystore"
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/signing.keystore" >> "$GITHUB_ENV"
+          fi
       - run: npm ci
       - run: npx tauri android build --apk --target aarch64 --ci
+        env:
+          SIGNING_ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
       - uses: actions/upload-artifact@v4
         with:
-          name: test-apk
+          name: apk
           path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
           if-no-files-found: error
 
   launch:
-    name: Launch on an emulator
+    name: Use it on an emulator
+    # Which build the friend that this run sends photos to.
+    needs: checks
     runs-on: ubuntu-latest
     env:
-      VITE_TIMING: "1"
       APK: src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
     steps:
       - uses: actions/checkout@v5
@@ -58,7 +70,7 @@ jobs:
         id: built
         with:
           path: ${{ env.APK }}
-          key: x86-apk-${{ hashFiles('src/**', 'src-tauri/**', 'plugins/**', 'index.html', '*.ts', '*.lock', '*.toml', '*.json', '*.properties') }}
+          key: x86-apk-${{ hashFiles('src/**', 'src-tauri/**', 'crates/snap-core/src/**', 'plugins/**', 'index.html', '*.ts', '*.lock', '*.toml', '*.json', '*.properties') }}
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
@@ -84,6 +96,13 @@ jobs:
         with:
           path: ${{ env.APK }}
           key: ${{ steps.built.outputs.cache-primary-key }}
+      - uses: actions/download-artifact@v4
+        with: { name: friend }
+      - name: Start a Matrix server
+        run: |
+          chmod +x friend
+          nohup scripts/test_server.sh "$RUNNER_TEMP/server" 8008 > server.txt 2>&1 &
+          curl --silent --fail --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8008/_matrix/client/versions
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -92,7 +111,7 @@ jobs:
           cores: 4
           disable-animations: false
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated
-          script: python3 scripts/smoke_android.py "$APK" --wait 60
+          script: python3 scripts/smoke_android.py "$APK" --friend ./friend --wait 60
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke, path: smoke, if-no-files-found: ignore }
@@ -125,7 +144,7 @@ jobs:
           fi
       - if: steps.version.outputs.new
         uses: actions/download-artifact@v4
-        with: { name: test-apk, path: apk }
+        with: { name: apk, path: apk }
       - if: steps.version.outputs.new
         env:
           VERSION: ${{ steps.version.outputs.version }}

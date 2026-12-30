@@ -59,13 +59,22 @@ android {
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     signingConfigs {
-        // Shared on purpose, so test builds from any machine install over each other. Replacing
-        // the app instead would wipe its encryption keys. Never use it for a store release.
+        // Shared on purpose, so builds from any machine install over each other. Replacing the app
+        // instead would wipe its encryption keys.
         create("testing") {
             storeFile = rootProject.file("testing.keystore")
             storePassword = "testing"
             keyAlias = "testing"
             keyPassword = "testing"
+        }
+        // A key of your own, so that nobody else can make an update your phone would accept.
+        providers.environmentVariable("SIGNING_KEYSTORE").orNull?.takeIf { it.isNotBlank() }?.let { path ->
+            create("private") {
+                storeFile = file(path)
+                storePassword = System.getenv("SIGNING_PASSWORD")
+                keyAlias = System.getenv("SIGNING_ALIAS")
+                keyPassword = System.getenv("SIGNING_PASSWORD")
+            }
         }
     }
     buildTypes {
@@ -83,7 +92,7 @@ android {
             }
         }
         getByName("release") {
-            signingConfig = signingConfigs.getByName("testing")
+            signingConfig = signingConfigs.findByName("private") ?: signingConfigs.getByName("testing")
             optimization {
                enable = true
             }

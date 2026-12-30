@@ -1,10 +1,12 @@
 ## Default Permission
 
-Screen insets, keyboard height and a shortcut to the system's app settings.
+Screen insets, keyboard height, sharing and copying text, and a shortcut to the system's app settings.
 
 #### This default permission set includes the following:
 
 - `allow-insets`
+- `allow-share`
+- `allow-copy`
 - `allow-open-app-settings`
 - `allow-leave`
 - `allow-register-listener`
@@ -18,6 +20,32 @@ Screen insets, keyboard height and a shortcut to the system's app settings.
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`native-platform:allow-copy`
+
+</td>
+<td>
+
+Enables the copy command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:deny-copy`
+
+</td>
+<td>
+
+Denies the copy command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>
@@ -145,6 +173,32 @@ Enables the remove_listener command without any pre-configured scope.
 <td>
 
 Denies the remove_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:allow-share`
+
+</td>
+<td>
+
+Enables the share command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:deny-share`
+
+</td>
+<td>
+
+Denies the share command without any pre-configured scope.
 
 </td>
 </tr>

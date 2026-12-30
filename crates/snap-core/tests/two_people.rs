@@ -1,48 +1,18 @@
 //! Two people, two phones, one real server. Start it with `scripts/test_server.sh`, then run
 //! `cargo test -p snap-core -- --ignored`.
 
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+mod common;
 
-use matrix_sdk::{
-    Client,
-    ruma::api::client::{
-        room::create_room::v3 as create_room,
-        uiaa::{AuthData, Dummy},
-    },
-};
+use std::{path::Path, sync::Arc};
+
+use common::{PASSWORD, TestVault, plain_client, register, server, wait_for};
+use matrix_sdk::ruma::api::client::room::create_room::v3 as create_room;
 use snap_core::*;
 use tempfile::TempDir;
-use tokio::{io::copy_bidirectional, net::TcpListener, sync::watch, time::timeout};
+use tokio::{io::copy_bidirectional, net::TcpListener, sync::watch};
 
-const PASSWORD: &str = "correct horse battery";
 /// Starts like a JPEG, and is easy to recognise if it ever ends up on disk.
 const PHOTO: &[u8] = b"\xFF\xD8\xFF\xE0 wish you were here, wish you were here";
-
-fn server() -> String {
-    std::env::var("SNAP_TEST_SERVER").unwrap_or_else(|_| "127.0.0.1:8008".into())
-}
-
-#[derive(Default)]
-struct TestVault(Mutex<HashMap<String, String>>);
-
-impl Vault for TestVault {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        Ok(self.0.lock().unwrap().get(key).cloned())
-    }
-    fn set(&self, key: &str, value: &str) -> Result<(), String> {
-        self.0.lock().unwrap().insert(key.into(), value.into());
-        Ok(())
-    }
-    fn remove(&self, key: &str) -> Result<(), String> {
-        self.0.lock().unwrap().remove(key);
-        Ok(())
-    }
-}
 
 /// A phone with a connection that can be cut.
 struct Phone {
@@ -120,48 +90,6 @@ impl Phone {
             })
         }
         search(self.folder.path(), needle)
-    }
-}
-
-/// Makes an account with a name nobody else has.
-async fn register(name: &str) -> OwnedUserId {
-    let unique = matrix_sdk::ruma::TransactionId::new().to_string()[..8].to_owned();
-    let client = plain_client().await;
-    let mut request = matrix_sdk::ruma::api::client::account::register::v3::Request::new();
-    request.username = Some(format!("{name}-{unique}"));
-    request.password = Some(PASSWORD.into());
-    request.auth = Some(AuthData::Dummy(Dummy::new()));
-    client
-        .matrix_auth()
-        .register(request)
-        .await
-        .unwrap()
-        .user_id
-}
-
-async fn plain_client() -> Client {
-    Client::builder()
-        .homeserver_url(format!("http://{}", server()))
-        .build()
-        .await
-        .unwrap()
-}
-
-async fn wait_for(account: &Account, what: &str, check: impl Fn(&State) -> bool) -> State {
-    let mut changes = account.changes();
-    let wait = async {
-        loop {
-            changes.mark_unchanged();
-            let state = account.state().await;
-            if check(&state) {
-                return state;
-            }
-            changes.changed().await.unwrap();
-        }
-    };
-    match timeout(Duration::from_secs(30), wait).await {
-        Ok(state) => state,
-        Err(_) => panic!("never happened: {what}\n{:#?}", account.state().await),
     }
 }
 
@@ -257,6 +185,11 @@ async fn nothing_is_lost_or_replayed_when_the_app_dies() {
 
     // Sent without a connection, then killed.
     ann_phone.connected.send_replace(false);
+    ann_app.network_changed();
+    wait_for(&ann_app, "noticing", |s| {
+        s.connection == Connection::Offline
+    })
+    .await;
     ann_app
         .send(PHOTO.into(), 3, vec![ben.clone()])
         .await
@@ -276,6 +209,11 @@ async fn nothing_is_lost_or_replayed_when_the_app_dies() {
     let state = wait_for(&ben_app, "the photo", |s| ready(s).is_some()).await;
     let photo = ready(&state).unwrap();
     ben_phone.connected.send_replace(false);
+    ben_app.network_changed();
+    wait_for(&ben_app, "noticing", |s| {
+        s.connection == Connection::Offline
+    })
+    .await;
     assert!(ben_app.reveal(&photo).await.unwrap());
     let ben_app = ben_phone.restart(ben_app).await;
     assert!(

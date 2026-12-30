@@ -1,6 +1,14 @@
-A first build for trying out how the camera, captions and viewing feel.
+Photos now really go to your friends, over any Matrix server.
 
-Nothing leaves your phone yet: whoever you send a photo to, it comes back to your own inbox. The
-pill at the top of the screen opens timings and checks that are only in test builds.
+- Sign in with your server's own page, its single sign-on, or a password. Everything is set up in
+  the app the first time you open it.
+- Add friends by name or Matrix ID. They need this app too.
+- Photos are end-to-end encrypted, open once, and are then deleted from the server.
+- Sending carries on by itself if your connection drops or the app is closed.
+- A recovery key gets you back into your account on a new phone.
+- The timings and test buttons are gone.
 
-For 64-bit ARM phones on Android 7 or later. Signed with this repository's shared test key.
+There are no notifications yet: new photos arrive when you open the app.
+
+For 64-bit ARM phones on Android 7 or later. Signed with this repository's shared key unless the
+repository's owner has added their own.

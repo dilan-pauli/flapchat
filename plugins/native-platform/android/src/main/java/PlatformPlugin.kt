@@ -1,9 +1,12 @@
 package viewonce.platform
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.PersistableBundle
 import android.provider.Settings
 import android.webkit.WebView
 import androidx.browser.customtabs.CustomTabsIntent
@@ -32,6 +35,11 @@ class SecretArgs {
 @InvokeArg
 class UrlArgs {
     lateinit var url: String
+}
+
+@InvokeArg
+class TextArgs {
+    lateinit var text: String
 }
 
 @InvokeArg
@@ -108,13 +116,23 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
-    /** Opens the return link the way a browser would, to check that it leads back here. */
     @Command
-    fun visitReturnLink(invoke: Invoke) = run(invoke) {
-        activity.startActivity(
-            Intent(Intent.ACTION_VIEW, "$returnScheme:/oauth".toUri()).addCategory(Intent.CATEGORY_BROWSABLE),
-        )
+    fun share(invoke: Invoke) = run(invoke) {
+        val text = invoke.parseArgs(TextArgs::class.java).text
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        activity.startActivity(Intent.createChooser(send, null))
         invoke.resolve()
+    }
+
+    /** Marked as sensitive, so Android doesn't show it on screen while confirming the copy. */
+    @Command
+    fun copy(invoke: Invoke) = run(invoke) {
+        val clip = ClipData.newPlainText(null, invoke.parseArgs(TextArgs::class.java).text)
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        activity.runOnUiThread {
+            activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            invoke.resolve()
+        }
     }
 
     @Command

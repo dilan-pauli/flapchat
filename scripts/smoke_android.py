@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
-"""Runs the whole loop on a connected phone or emulator: shoot, caption, send, view, gone.
+"""Goes through the app on a connected phone or emulator like a new person would: signs in, adds a
+friend, then takes, captions, sends and opens a photo.
 
-Then checks HTTPS, secure storage and the sign-in return link. Controls are found by their
-accessible names, so this also checks that a screen reader can reach them. Fails on a crash,
-a missing step or a wrong picture, leaving screenshots and the log behind.
+Needs scripts/test_server.sh running on this computer, and the `friend` example built, who sends
+the photo back. Controls are found by their accessible names, so this also checks that a screen
+reader can reach them. Fails on a crash, a missing step or a wrong picture, leaving screenshots
+and the log behind.
 
-Needs an app built with VITE_TIMING=1.
-
-Usage: smoke_android.py app.apk [--out folder] [--wait seconds-per-step]
+Usage: smoke_android.py app.apk --friend path [--out folder] [--wait seconds-per-step]
 """
 
 import argparse
+import json
 import os
 import re
 import struct
 import subprocess
 import sys
 import time
+import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
+
+SERVER = "http://localhost:8008"
+PASSWORD = "smoke-test-password"
 
 
 def adb(*args: str, binary: bool = False, check: bool = True):
@@ -108,18 +113,37 @@ class Phone:
 
         print("  " + self.until(what, look).split("CameraLayer: ")[-1])
 
-    def find(self, name: str):
-        """The centre of whatever has an accessible name matching the pattern `name`, if on screen."""
+    def visible(self, wanted):
+        """The centres of everything on screen that `wanted` picks out."""
         dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
         if "<hierarchy" not in dump:
-            return None
+            return []
         tree = ET.fromstring(dump[dump.index("<hierarchy") : dump.rindex(">") + 1])
+        found = []
         for node in tree.iter("node"):
-            labels = [node.get(kind, "").strip() for kind in ("content-desc", "text", "hint")]
             left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds", "0 0 0 0")))
-            if any(re.fullmatch(name, label) for label in labels) and right > left and bottom > top:
-                return (left + right) // 2, (top + bottom) // 2
-        return None
+            if right > left and bottom > top and wanted(node):
+                found.append(((left + right) // 2, (top + bottom) // 2))
+        return found
+
+    def find(self, name: str):
+        """The centre of whatever has an accessible name matching the pattern `name`, if on screen."""
+        labels = ("content-desc", "text", "hint")
+        return next(iter(self.visible(lambda n: any(re.fullmatch(name, n.get(k, "").strip(), re.S) for k in labels))), None)
+
+    def fill(self, position: int, of: int, text: str):
+        """Fills a text field with key presses, which only arrive while there's no keyboard. Fields
+        in a page are found by their order, because Android leaves out their names."""
+
+        def fields():
+            found = self.visible(lambda n: n.get("class") == "android.widget.EditText")
+            return found if len(found) == of else None
+
+        x, y = self.until(f"{of} text fields", fields)[position]
+        adb("shell", "input", "tap", str(x), str(y))
+        time.sleep(1)
+        adb("shell", "input", "text", f"'{text}'")
+        print(f"  filled field {position + 1} of {of}")
 
     def tap(self, name: str):
         def still():
@@ -249,13 +273,14 @@ def loop(phone: Phone):
     phone.tap("Visible for 5 seconds.*")
     phone.see("Visible for 10 seconds.*")
     phone.tap("Send to")
-    phone.tap("Robin")
+    phone.tap("robin.*")
     phone.screenshot("send-sheet")
     phone.tap("Send")
     phone.logged("shot 1 finished")
 
-    phone.tap("Inbox, 1 waiting")
-    phone.tap("Robin.+")
+    phone.tap("Friends, 1 waiting")
+    phone.see("robin.*New photo")
+    phone.tap("robin.*New photo")
     tapped = time.monotonic()
 
     def opened():
@@ -268,37 +293,62 @@ def loop(phone: Phone):
     expect("opened photo, average difference from what was sent", sum(off) / len(off), True)
     in_bar = sum(off[row] for row in bar) / len(bar)
     expect("the same within the caption", in_bar, in_bar < 12)
-    phone.see("Nothing waiting.*")
-    phone.screenshot("burned")
+    # Our own photo was opened too, on the way.
+    phone.see("robin.*Opened.*")
+    phone.screenshot("gone")
     phone.tap("Back to camera")
 
 
-def press(phone: Phone, name: str, result: str):
-    """Presses until it works, like a person would. A stalled emulator can stretch a tap past the
-    half second that makes it a long press, so one press without a result proves nothing."""
-    for attempt in range(1, 5):
-        before = Screen(adb("exec-out", "screencap", binary=True))
-        phone.tap(name)
-        time.sleep(1.5)
-        changed = Screen(adb("exec-out", "screencap", binary=True)).changes(before)
-        deadline = time.monotonic() + phone.wait / 4
-        while time.monotonic() < deadline:
-            if phone.find(result):
-                print(f"  saw {result} after press {attempt}")
-                return
-        print(f"  nothing after press {attempt}. Changed on screen: {changed}")
-    raise Failure(f"“{name}” never led to “{result}”")
+def register(name: str):
+    body = {"username": name, "password": PASSWORD, "auth": {"type": "m.login.dummy"}}
+    request = urllib.request.Request(f"{SERVER}/_matrix/client/v3/register", json.dumps(body).encode(), method="POST")
+    urllib.request.urlopen(request, timeout=30).close()
 
 
-def device_checks(phone: Phone):
-    press(phone, "slowest frame.*", "Check storage")
-    press(phone, "Check storage", "Secure storage works.*")
-    press(phone, "Check sign-in link", "Came back.*")
-    phone.tap("Homeserver address|matrix.example.org")
-    time.sleep(1)
-    adb("shell", "input", "text", "matrix-client.matrix.org")
-    press(phone, "Check HTTPS", r"\d+ Matrix versions.*")
-    phone.screenshot("checks")
+def launch(phone: Phone):
+    adb("shell", "am", "force-stop", phone.app)
+    adb("shell", "monkey", "-p", phone.app, "-c", "android.intent.category.LAUNCHER", "1")
+
+
+def first_launch(phone: Phone):
+    keyboards = adb("shell", "ime", "list", "-s").split()
+    for keyboard in keyboards:
+        adb("shell", "ime", "disable", keyboard)
+
+    # The only step that needs the internet. Without the certificate setup in Tls.kt it fails.
+    launch(phone)
+    phone.see("Your Matrix server")
+    phone.screenshot("welcome")
+    phone.fill(0, 1, "matrix.org")
+    phone.see("Continue to matrix.org")
+    phone.screenshot("https")
+
+    # Back to an empty first screen.
+    launch(phone)
+    phone.fill(0, 1, SERVER)
+    phone.see("Sign in")
+    phone.fill(1, 3, "ann")
+    phone.fill(2, 3, PASSWORD)
+    phone.tap("Sign in")
+    phone.tap("Make a recovery key")
+    phone.see("Save this key")
+    phone.screenshot("recovery-key")
+    phone.tap("I.ve saved it")
+    phone.see("Take photo")
+
+    phone.tap("Friends, 0 waiting")
+    phone.tap("Add a friend")
+    phone.fill(0, 1, "robin")
+    phone.tap("Add robin")
+    phone.see("Friends|Asked")
+    phone.screenshot("added")
+    phone.tap("Back")
+    phone.see("robin.*No photos yet")
+    phone.tap("Back to camera")
+
+    for keyboard in keyboards:
+        adb("shell", "ime", "enable", keyboard)
+    adb("shell", "ime", "set", keyboards[0])
 
 
 def explain(phone: Phone):
@@ -326,6 +376,7 @@ def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
+    parser.add_argument("--friend", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=Path("smoke"))
     parser.add_argument("--wait", type=float, default=30)
     args = parser.parse_args()
@@ -339,17 +390,30 @@ def main() -> int:
     # On a slow machine the home screen can stall, and its dialog would cover the app. Crashes and
     # stalls in the app itself are read from the log instead.
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+    # Makes the server on this computer the phone's own localhost, the only place the app accepts
+    # an unencrypted connection to.
+    adb("reverse", "tcp:8008", "tcp:8008")
+    register("ann")
+    register("robin")
+    diary = args.out / "friend.txt"
+    friend = subprocess.Popen(
+        [args.friend.resolve(), SERVER, "robin"], env={**os.environ, "FRIEND_PASSWORD": PASSWORD}, stdout=diary.open("w"), stderr=subprocess.STDOUT
+    )
     phone = Phone(app, args.wait, args.out)
     try:
+        first_launch(phone)
         cold_starts(phone, 5)
         interruptions(phone)
         cold_starts(phone, 1)
         loop(phone)
-        device_checks(phone)
+        phone.until("our friend hearing that their photo was opened", lambda: "opened the photo" in diary.read_text() or None)
     except (Failure, RuntimeError) as problem:
         explain(phone)
+        print("Our friend:", diary.read_text())
         print(f"\nFAILED: {problem}", file=sys.stderr)
         return 1
+    finally:
+        friend.terminate()
     print(f"Passed. Screenshots are in {args.out}.")
     return 0
 

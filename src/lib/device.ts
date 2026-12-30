@@ -5,13 +5,10 @@ export interface CameraState {
   streaming: boolean;
   front: boolean;
   canFlip: boolean;
-  coldStartMs?: number | null;
 }
 
 export interface Shot {
   id: number;
-  /** Time spent freezing the frame, for the timing overlay. */
-  frozenMs: number;
 }
 
 export interface Insets {
@@ -20,19 +17,91 @@ export interface Insets {
   keyboard: number;
 }
 
-export interface SnapSummary {
-  id: string;
-  from: string;
-  seconds: number;
-  opened: boolean;
-}
-
 export interface Outgoing {
   shot: number;
   caption: RenderedCaption | null;
   to: string[];
   seconds: number;
 }
+
+/** A photo that hasn't been opened. */
+export interface Waiting {
+  id: string;
+  seconds: number;
+  at: number;
+  /** Downloaded and decrypted, so opening it won't have to wait. */
+  ready: boolean;
+}
+
+/** The latest photo sent to someone. */
+export interface Activity {
+  kind: "sending" | "failed" | "sent" | "opened";
+  at: number;
+  reason: string | null;
+}
+
+export interface Friend {
+  id: string;
+  name: string;
+  accepted: boolean;
+  /** Oldest first. */
+  waiting: Waiting[];
+  activity: Activity | null;
+}
+
+export interface Invite {
+  room: string;
+  from: string;
+  name: string;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+}
+
+export interface AccountState {
+  id: string;
+  server: string;
+  connection: "connecting" | "online" | "offline";
+  /** False until the server has told us who our friends are for the first time. */
+  synced: boolean;
+  /** The server ended this session. */
+  expired: boolean;
+  recovery: "unknown" | "missing" | "locked" | "ready";
+  /** Most recent first. */
+  friends: Friend[];
+  invites: Invite[];
+}
+
+export interface AppState {
+  phase: "starting" | "signedOut" | "signedIn" | "stuck";
+  /** Someone is signing in on their server's page. */
+  inBrowser: boolean;
+  problem: string | null;
+  account: AccountState | null;
+}
+
+export interface ServerInfo {
+  name: string;
+  username: string | null;
+  oauth: boolean;
+  canRegister: boolean;
+  password: boolean;
+  providers: { id: string; name: string }[];
+}
+
+export type BrowserSignIn = { kind: "oauth"; register?: boolean; clientId?: string } | { kind: "provider"; id: string };
+
+/** How everything here fails: with a sentence that's ready to show. */
+export interface Failure {
+  message: string;
+  needsClientId: boolean;
+}
+
+export const isFailure = (error: unknown): error is Failure =>
+  typeof error === "object" && error !== null && "needsClientId" in error;
+export const explain = (error: unknown) => (isFailure(error) ? error.message : "Something went wrong. Please try again.");
 
 export type Permission = "granted" | "denied" | "ask";
 type Stop = () => void;
@@ -54,31 +123,54 @@ export interface Device {
     /** Returns to the live picture, leaving the shot available to send. */
     live(): Promise<void>;
     discard(id: number): Promise<void>;
-    onReady(listener: (coldStartMs: number) => void): Stop;
+    onReady(listener: () => void): Stop;
   };
-  snaps: {
-    send(snap: Outgoing): Promise<void>;
-    inbox(): Promise<SnapSummary[]>;
-    photoUrl(id: string): string;
-    /** Marks a snap as opened. False means it must not be shown. */
+  state: {
+    current(): Promise<AppState>;
+    onChange(listener: (state: AppState) => void): Stop;
+    /** Tries again to open an account that wouldn't. */
+    restore(): Promise<void>;
+    setAwake(awake: boolean): Promise<void>;
+    networkChanged(): Promise<void>;
+  };
+  signIn: {
+    find(typed: string): Promise<ServerInfo>;
+    password(username: string, password: string): Promise<void>;
+    /** Opens the server's page. The state changes once someone comes back from it. */
+    browser(how: BrowserSignIn): Promise<void>;
+    cancel(): Promise<void>;
+  };
+  account: {
+    signOut(): Promise<void>;
+    createRecoveryKey(): Promise<string>;
+    useRecoveryKey(key: string): Promise<void>;
+  };
+  photos: {
+    send(photo: Outgoing): Promise<void>;
+    retry(to: string): Promise<void>;
+    discardFailed(to: string): Promise<void>;
+    url(id: string): string;
+    /** Uses a photo up. False means it must not be shown. */
     reveal(id: string): Promise<boolean>;
-    burn(id: string): Promise<void>;
-    onChange(listener: () => void): Stop;
+    close(id: string): Promise<void>;
+  };
+  friends: {
+    find(typed: string): Promise<Person[]>;
+    add(id: string): Promise<void>;
+    remove(id: string, block: boolean): Promise<void>;
+    accept(room: string): Promise<void>;
+    decline(room: string, block: boolean): Promise<void>;
   };
   insets: {
     current(): Promise<Insets>;
     onChange(listener: (insets: Insets) => void): Stop;
   };
-  appName(): Promise<string>;
+  about(): Promise<{ name: string; version: string }>;
+  share(text: string): Promise<void>;
+  copy(text: string): Promise<void>;
   openAppSettings(): Promise<void>;
   /** Goes to the background, as the back gesture does on a home screen. */
   leave(): Promise<void>;
-  diagnostics: {
-    https(server: string): Promise<string>;
-    storage(): Promise<boolean>;
-    returnLink(): Promise<void>;
-    onReturn(listener: () => void): Stop;
-  };
 }
 
 export const device: Device =

@@ -70,3 +70,7 @@ jobs:
           scripts/test_server.sh "$RUNNER_TEMP/server" 8008 &
           curl --silent --fail --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8008/_matrix/client/versions
       - run: cargo test -p snap-core --locked -- --ignored
+      # Joins the emulator run in android.yml.
+      - run: cargo build -p snap-core --example friend --locked && cp "$(find target/debug -path '*examples/friend' -type f | head -1)" friend
+      - uses: actions/upload-artifact@v4
+        with: { name: friend, path: friend }

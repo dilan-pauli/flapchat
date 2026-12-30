@@ -127,6 +127,14 @@ impl SignIn {
         self.open(client, stored).await.map(Some)
     }
 
+    /// Removes an account that can't be opened, with everything it left on the phone.
+    pub async fn wipe(&self) -> Result<()> {
+        self.cancel().await;
+        store::forget(&self.vault).await?;
+        store::tidy(&self.root, None).await;
+        Ok(())
+    }
+
     /// Finds a server from its name, its address, or someone's whole Matrix ID.
     pub async fn find_server(&self, typed: &str) -> Result<ServerInfo> {
         let (username, address) = split_address(typed);

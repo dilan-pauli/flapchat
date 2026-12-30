@@ -40,12 +40,12 @@ test("take, caption, send, and view once", async ({ page }) => {
 
   // Straight back to the camera, with the snap arriving behind it.
   await expect(page.getByLabel("Take photo")).toBeVisible();
-  await page.getByLabel("Inbox, 1 waiting").tap();
-  await page.getByRole("button", { name: /Robin/ }).tap();
+  await page.getByLabel(/^Friends, \d+ waiting/).tap();
+  await page.getByRole("button", { name: /^Robin/ }).tap();
   await expect(page.getByRole("dialog", { name: /Photo from Robin/ })).toBeVisible();
   await page.touchscreen.tap(200, 400);
 
-  await expect(page.getByText("Nothing waiting")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Robin/ })).toContainText("Sent just now");
 });
 
 test("the photo sent is the photo on screen", async ({ page }) => {
@@ -63,8 +63,8 @@ test("the photo sent is the photo on screen", async ({ page }) => {
   expect(difference(edited, await page.screenshot({ clip: area }))).toBeGreaterThan(0.05);
 
   await sendTo(page, "Sam");
-  await page.getByLabel("Inbox, 1 waiting").tap();
-  await page.getByRole("button", { name: /Sam/ }).tap();
+  await page.getByLabel(/^Friends, \d+ waiting/).tap();
+  await page.getByRole("button", { name: /^Sam/ }).tap();
   await expect(page.locator(".viewer img")).toBeVisible();
   const viewed = await page.screenshot({ clip: area });
 
@@ -121,9 +121,9 @@ test("swiping opens and closes the inbox without taking a photo", async ({ page 
     await page.mouse.up();
   };
   await swipe(60, 360);
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Friends" })).toBeInViewport();
   await swipe(360, 60);
-  await expect(page.getByRole("heading", { name: "Inbox" })).not.toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Friends" })).not.toBeInViewport();
   await expect(page.getByLabel("Take photo")).toBeVisible();
 });
 
@@ -139,10 +139,10 @@ test("a photo that can't be shown isn't used up", async ({ page }) => {
   });
   await shoot(page);
   await sendTo(page, "Robin");
-  await page.getByLabel("Inbox, 1 waiting").tap();
+  await page.getByLabel(/^Friends, \d+ waiting/).tap();
 
-  await page.getByRole("button", { name: /Robin/ }).tap();
+  await page.getByRole("button", { name: /^Robin/ }).tap();
   await expect(page.getByRole("status")).toContainText("try again");
-  await page.getByRole("button", { name: /Robin/ }).tap();
+  await page.getByRole("button", { name: /^Robin/ }).tap();
   await expect(page.getByRole("dialog", { name: /Photo from Robin/ })).toBeVisible();
 });

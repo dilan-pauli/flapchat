@@ -1,8 +1,10 @@
-import type { CameraState, Device, Outgoing, SnapSummary } from "./device";
+import type { AccountState, AppState, CameraState, Device, Failure, Friend, Outgoing, ServerInfo } from "./device";
 
 /**
  * A stand-in for the phone: the webcam sits behind the page the way the native camera does, and
- * sent snaps come straight back to the inbox. Never used in the app itself.
+ * whoever you send a photo to sends it straight back. Never used in the app itself.
+ *
+ * Starts signed in. Add `?new` to the address for a first launch.
  */
 const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, autoplay: true });
 const still = document.createElement("canvas");
@@ -12,17 +14,75 @@ for (const layer of [video, still]) {
 still.hidden = true;
 document.body.prepend(video, still);
 
-const pageLoadedAt = performance.now();
 const shots = new Map<number, HTMLCanvasElement>();
-const inbox: (SnapSummary & { url: string })[] = [];
-const changed = new Set<() => void>();
-const ready = new Set<(ms: number) => void>();
+const changed = new Set<(state: AppState) => void>();
+const ready = new Set<() => void>();
+const urls = new Map<string, string>();
 let nextShot = 1;
-let nextSnap = 1;
+let nextPhoto = 1;
 let front = false;
-let coldStartMs: number | null = null;
 
-const state = (): CameraState => ({ allowed: true, streaming: !!video.srcObject, front, canFlip: true, coldStartMs });
+const state = (): CameraState => ({ allowed: true, streaming: !!video.srcObject, front, canFlip: true });
+
+const friend = (name: string, more?: Partial<Friend>): Friend => ({
+  id: `@${name.toLowerCase()}:example.org`,
+  name,
+  accepted: true,
+  waiting: [],
+  activity: null,
+  ...more,
+});
+const minutesAgo = (minutes: number) => Date.now() - minutes * 60_000;
+const newAccount = (id: string): AccountState => ({
+  id,
+  server: id.split(":")[1]!,
+  connection: "online",
+  synced: true,
+  expired: false,
+  recovery: "ready",
+  friends: [],
+  invites: [],
+});
+
+const app: AppState = { phase: "signedOut", inBrowser: false, problem: null, account: null };
+if (!new URLSearchParams(location.search).has("new")) {
+  app.phase = "signedIn";
+  app.account = {
+    ...newAccount("@me:example.org"),
+    friends: [
+      friend("Alex", { activity: { kind: "opened", at: minutesAgo(4), reason: null } }),
+      friend("Robin"),
+      friend("Sam", { accepted: false }),
+    ],
+    invites: [{ room: "!kim:example.org", from: "@kim:example.org", name: "Kim" }],
+  };
+}
+
+function publish() {
+  const copy = structuredClone(app);
+  changed.forEach((listener) => listener(copy));
+}
+
+const fail = (message: string, needsClientId = false): never => {
+  throw { message, needsClientId } satisfies Failure;
+};
+const soon = (ms = 250) => new Promise((done) => setTimeout(done, ms));
+const account = () => app.account ?? fail("You’ve been signed out. Please sign in again.");
+const find = (id: string) => account().friends.find((f) => f.id === id);
+
+/** One server for each way of signing in. */
+const SERVERS: Record<string, Partial<ServerInfo>> = {
+  "example.org": { password: true, providers: [{ id: "work", name: "Example Inc" }] },
+  "matrix.org": { oauth: true, canRegister: true },
+  "closed.example.org": { oauth: true },
+};
+let server = "example.org";
+
+function signIn(username: string, recovery: AccountState["recovery"]) {
+  Object.assign(app, { phase: "signedIn", inBrowser: false, problem: null });
+  app.account = { ...newAccount(`@${username}:${server}`), recovery };
+  publish();
+}
 
 async function start() {
   (video.srcObject as MediaStream | null)?.getTracks().forEach((track) => track.stop());
@@ -31,8 +91,7 @@ async function start() {
   });
   await video.play();
   video.style.transform = front ? "scaleX(-1)" : "";
-  coldStartMs ??= Math.round(performance.now() - pageLoadedAt);
-  ready.forEach((listener) => listener(coldStartMs!));
+  ready.forEach((listener) => listener());
   return state();
 }
 
@@ -98,7 +157,6 @@ export const browser: Device = {
       return start();
     },
     shoot: async () => {
-      const startedAt = performance.now();
       const shot = document.createElement("canvas");
       freeze(shot);
       still.width = shot.width;
@@ -107,7 +165,7 @@ export const browser: Device = {
       still.hidden = false;
       const id = nextShot++;
       shots.set(id, shot);
-      return { id, frozenMs: Math.round(performance.now() - startedAt) };
+      return { id };
     },
     live: async () => void (still.hidden = true),
     discard: async (id) => {
@@ -116,36 +174,125 @@ export const browser: Device = {
     },
     onReady: (listener) => on(ready, listener),
   },
-  snaps: {
-    send: async (snap) => {
-      const url = await compose(snap);
-      for (const from of snap.to) {
-        inbox.unshift({ id: String(nextSnap++), from, seconds: snap.seconds, opened: false, url });
-      }
-      changed.forEach((listener) => listener());
-    },
-    inbox: async () => inbox.filter((s) => !s.opened).map(({ url: _, ...summary }) => summary),
-    photoUrl: (id) => inbox.find((s) => s.id === id)?.url ?? "",
-    reveal: async (id) => {
-      const snap = inbox.find((s) => s.id === id && !s.opened);
-      if (snap) snap.opened = true;
-      return !!snap;
-    },
-    burn: async (id) => {
-      const index = inbox.findIndex((s) => s.id === id);
-      if (index >= 0) inbox.splice(index, 1);
-      changed.forEach((listener) => listener());
-    },
+  state: {
+    current: async () => structuredClone(app),
     onChange: (listener) => on(changed, listener),
+    restore: async () => {},
+    setAwake: async () => {},
+    networkChanged: async () => {},
+  },
+  signIn: {
+    find: async (typed) => {
+      await soon();
+      const [, username, name] = /^(?:@?([^@:/]+)[:@])?(?:https:\/\/)?([^/]+)\/?$/.exec(typed.trim().toLowerCase()) ?? [];
+      const known = SERVERS[name ?? ""] ?? fail("There’s no Matrix server at that address.");
+      server = name!;
+      return { name: server, username: username ?? null, oauth: false, canRegister: false, password: false, providers: [], ...known };
+    },
+    password: async (username, password) => {
+      await soon();
+      if (password !== "secret") fail("Wrong username or password.");
+      signIn(username, "locked");
+    },
+    browser: async (how) => {
+      await soon();
+      if (server === "closed.example.org" && how.kind === "oauth" && !how.clientId) {
+        fail("That server only accepts apps it already knows. Ask its owner for a client ID.", true);
+      }
+      app.inBrowser = true;
+      app.problem = null;
+      publish();
+      // Tests play the part of the browser.
+      addEventListener("signed-in-elsewhere", () => app.inBrowser && signIn("new", "missing"), { once: true });
+    },
+    cancel: async () => {
+      app.inBrowser = false;
+      publish();
+    },
+  },
+  account: {
+    signOut: async () => {
+      Object.assign(app, { phase: "signedOut", account: null });
+      publish();
+    },
+    createRecoveryKey: async () => {
+      await soon();
+      account().recovery = "ready";
+      publish();
+      return "EsTb Aq9d kW3x 7hPv mN2c Rz8f Yt6g Jq4s Lb5n Xw1k Ue7r Do3a";
+    },
+    useRecoveryKey: async (key) => {
+      await soon();
+      if (key.trim() !== "right") fail("That recovery key doesn’t match. Check it and try again.");
+      account().recovery = "ready";
+      publish();
+    },
+  },
+  photos: {
+    send: async (photo) => {
+      const url = await compose(photo);
+      for (const id of photo.to) {
+        const to = find(id)!;
+        const photoId = `$${nextPhoto++}`;
+        urls.set(photoId, url);
+        to.activity = { kind: "sent", at: Date.now(), reason: null };
+        to.waiting.push({ id: photoId, seconds: photo.seconds, at: Date.now(), ready: true });
+      }
+      publish();
+    },
+    retry: async (to) => {
+      find(to)!.activity = { kind: "sending", at: Date.now(), reason: null };
+      publish();
+    },
+    discardFailed: async (to) => {
+      find(to)!.activity = null;
+      publish();
+    },
+    url: (id) => urls.get(id) ?? "",
+    reveal: async (id) => {
+      for (const from of account().friends) {
+        const index = from.waiting.findIndex((w) => w.id === id);
+        if (index < 0) continue;
+        from.waiting.splice(index, 1);
+        publish();
+        return true;
+      }
+      return false;
+    },
+    close: async (id) => void urls.delete(id),
+  },
+  friends: {
+    find: async (typed) => {
+      await soon();
+      const known = ["Alex", "Robin", "Jamie", "Jo"].map((name) => ({ id: friend(name).id, name }));
+      if (/^@.+:.+/.test(typed)) return known.filter((p) => p.id === typed);
+      return known.filter((p) => p.name.toLowerCase().startsWith(typed.toLowerCase()));
+    },
+    add: async (id) => {
+      await soon();
+      account().friends.push(friend(id[1]!.toUpperCase() + id.slice(2, id.indexOf(":")), { accepted: false }));
+      publish();
+    },
+    remove: async (id) => {
+      account().friends = account().friends.filter((f) => f.id !== id);
+      publish();
+    },
+    accept: async (room) => {
+      const me = account();
+      const invite = me.invites.find((i) => i.room === room)!;
+      me.friends.unshift(friend(invite.name));
+      me.invites = me.invites.filter((i) => i.room !== room);
+      publish();
+    },
+    decline: async (room) => {
+      account().invites = account().invites.filter((i) => i.room !== room);
+      publish();
+    },
   },
   insets: { current: async () => ({ top: 0, bottom: 0, keyboard: 0 }), onChange: () => () => {} },
-  appName: async () => "View Once",
+  about: async () => ({ name: "View Once", version: "0.0.0" }),
+  share: async () => {},
+  copy: async () => {},
   openAppSettings: async () => {},
   leave: async () => {},
-  diagnostics: {
-    https: async () => "not available in a browser",
-    storage: async () => false,
-    returnLink: async () => {},
-    onReturn: () => () => {},
-  },
 };

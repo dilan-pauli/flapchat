@@ -12,3 +12,6 @@ export const Tray = () => <Icon><path d="M4 13l2.5-7.5h11L20 13v5.5H4zM4 13h5a3 
 export const Send = () => <Icon><path d="M5 12h13M12.5 5.5L19 12l-6.5 6.5" /></Icon>;
 export const Check = () => <Icon><path d="M5 12.5l4.5 4.5L19 7.5" /></Icon>;
 export const Back = () => <Icon><path d="M15 5l-7 7 7 7" /></Icon>;
+export const Plus = () => <Icon><path d="M12 5v14M5 12h14" /></Icon>;
+export const Gear = () => <Icon><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.6" /><circle cx="8" cy="16" r="2.6" /></Icon>;
+export const More = () => <Icon><path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth="3" /></Icon>;
