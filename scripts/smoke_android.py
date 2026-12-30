@@ -188,10 +188,40 @@ def cold_starts(phone: Phone, times: int):
         phone.see("Take photo")
 
 
-def loop(phone: Phone):
+def camera_is_live(phone: Phone):
+    phone.see("Take photo")
     contrast = phone.screenshot("camera").contrast()
     expect("contrast of the live camera", contrast, contrast > 20)
 
+
+def interruptions(phone: Phone):
+    """Things people do in the phone's settings that make Android rebuild every open screen."""
+    navigation = "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar."
+    changes = [
+        ("larger text", "settings put system font_scale 1.3", "settings put system font_scale 1.0"),
+        ("another theme overlay", f"{navigation}gestural", f"{navigation}threebutton"),
+        ("dark mode", "cmd uimode night yes", "cmd uimode night no"),
+    ]
+    for what, apply, undo in changes:
+        print(f"  changing to {what} and back")
+        for command in (apply, undo):
+            adb("shell", command)
+            time.sleep(2)
+        camera_is_live(phone)
+    rebuilt = [line for line in adb("logcat", "-d", "-b", "events").splitlines() if "wm_relaunch" in line and phone.app in line]
+    if rebuilt:
+        raise Failure(f"the screen was torn down: {rebuilt}")
+
+    print("  leaving, with the phone told not to keep screens")
+    adb("shell", "settings", "put", "global", "always_finish_activities", "1")
+    adb("shell", "input", "keyevent", "HOME")
+    time.sleep(3)
+    adb("shell", "monkey", "-p", phone.app, "-c", "android.intent.category.LAUNCHER", "1")
+    camera_is_live(phone)
+    adb("shell", "settings", "put", "global", "always_finish_activities", "0")
+
+
+def loop(phone: Phone):
     phone.tap("Take photo")
     phone.logged("shot 1 frozen")
     phone.logged("shot 1 ready")
@@ -291,6 +321,8 @@ def main() -> int:
     phone = Phone(app, args.wait, args.out)
     try:
         cold_starts(phone, 5)
+        interruptions(phone)
+        cold_starts(phone, 1)
         loop(phone)
         device_checks(phone)
     except (Failure, RuntimeError) as problem:
