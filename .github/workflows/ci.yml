@@ -1,7 +1,8 @@
 name: CI
 on:
-  push:
   pull_request:
+  # Pushes run these through android.yml, which won't publish a release unless they pass.
+  workflow_call:
 
 permissions:
   contents: read

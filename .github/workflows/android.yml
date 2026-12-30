@@ -11,6 +11,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
   apk:
     name: Test APK
     runs-on: ubuntu-latest
@@ -54,7 +58,7 @@ jobs:
         id: built
         with:
           path: ${{ env.APK }}
-          key: x86-apk-${{ hashFiles('src/**', 'src-tauri/**', 'plugins/**', 'index.html', '*.ts', '*.lock', '*.toml', '*.json', '*.properties', '.github/workflows/android.yml') }}
+          key: x86-apk-${{ hashFiles('src/**', 'src-tauri/**', 'plugins/**', 'index.html', '*.ts', '*.lock', '*.toml', '*.json', '*.properties') }}
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
@@ -92,3 +96,41 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: smoke, path: smoke, if-no-files-found: ignore }
+
+  # Raising the version in tauri.conf.json publishes it, once everything above has passed.
+  #
+  # App installers such as Obtainium follow a repository's releases. For updates to work, each
+  # release needs exactly one APK, a tag matching the version inside it, and the same app ID and
+  # signing key as the one before.
+  release:
+    name: Publish new versions
+    needs: [checks, apk, launch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -qxF "v$version" <<< "$published"; then
+            echo "Version $version is already published."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.new
+        uses: actions/download-artifact@v4
+        with: { name: test-apk, path: apk }
+      - if: steps.version.outputs.new
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          apk="apk/viewonce-$VERSION-arm64-v8a.apk"
+          mv apk/*.apk "$apk"
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging "$apk" | grep -F "versionName='$VERSION'"
+          gh release create "v$VERSION" "$apk" --target "$GITHUB_SHA" --title "$VERSION" --notes-file RELEASE_NOTES.md

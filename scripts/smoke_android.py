@@ -273,16 +273,31 @@ def loop(phone: Phone):
     phone.tap("Back to camera")
 
 
+def press(phone: Phone, name: str, result: str):
+    """Presses until it works, like a person would. A stalled emulator can stretch a tap past the
+    half second that makes it a long press, so one press without a result proves nothing."""
+    for attempt in range(1, 5):
+        before = Screen(adb("exec-out", "screencap", binary=True))
+        phone.tap(name)
+        time.sleep(1.5)
+        changed = Screen(adb("exec-out", "screencap", binary=True)).changes(before)
+        deadline = time.monotonic() + phone.wait / 4
+        while time.monotonic() < deadline:
+            if phone.find(result):
+                print(f"  saw {result} after press {attempt}")
+                return
+        print(f"  nothing after press {attempt}. Changed on screen: {changed}")
+    raise Failure(f"“{name}” never led to “{result}”")
+
+
 def device_checks(phone: Phone):
-    phone.tap("slowest frame.*")
-    phone.tap("Check storage")
-    phone.see("Secure storage works.*")
-    phone.tap("Check sign-in link")
-    phone.see("Came back.*")
+    press(phone, "slowest frame.*", "Check storage")
+    press(phone, "Check storage", "Secure storage works.*")
+    press(phone, "Check sign-in link", "Came back.*")
     phone.tap("Homeserver address|matrix.example.org")
+    time.sleep(1)
     adb("shell", "input", "text", "matrix-client.matrix.org")
-    adb("shell", "input", "keyevent", "ENTER")
-    phone.see(r"\d+ Matrix versions.*")
+    press(phone, "Check HTTPS", r"\d+ Matrix versions.*")
     phone.screenshot("checks")
 
 
