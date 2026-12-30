@@ -220,6 +220,26 @@ def device_checks(phone: Phone):
     phone.screenshot("checks")
 
 
+def explain(phone: Phone):
+    """Leaves behind what's needed to work out a failure without the phone in hand."""
+    contrast = phone.screenshot("failure").contrast()
+    log = adb("logcat", "-d")
+    (phone.out / "logcat.txt").write_text(log)
+    dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
+    pid = adb("shell", "pidof", phone.app, check=False).strip()
+    ours = [line for line in log.splitlines() if f" {pid} " in line or "FATAL" in line or "ANR in" in line]
+    print("\n".join([line[:240] for line in ours if "RustStdoutStderr: s_gl" not in line][-80:]))
+    # Only test images allow this. It shows what a stuck app is waiting for.
+    adb("root", check=False)
+    adb("wait-for-device")
+    stacks = adb("shell", "debuggerd", "-j", pid or "0", check=False)
+    main_thread = re.search(r'"main".*?(?:\n\n|\Z)', stacks, re.S)
+    print("Main thread:", main_thread.group()[:3000] if main_thread else stacks[:500])
+    print("Camera service:", adb("shell", "dumpsys", "-t", "5", "media.camera", check=False)[:600])
+    print("Screen contrast:", contrast)
+    print("On screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', dump) or dump[:300])
+
+
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -245,12 +265,7 @@ def main() -> int:
         loop(phone)
         device_checks(phone)
     except (Failure, RuntimeError) as problem:
-        phone.screenshot("failure")
-        log = adb("logcat", "-d")
-        (args.out / "logcat.txt").write_text(log)
-        print("On screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)))
-        useful = re.compile(r"FATAL|AndroidRuntime: (?!Using|Leaving|Calling|Shutting|>>)|CameraLayer|CameraX|ImeTracker|Tauri|chromium|RustStd|DEBUG +:")
-        print("\n".join([line for line in log.splitlines() if useful.search(line)][-60:]))
+        explain(phone)
         print(f"\nFAILED: {problem}", file=sys.stderr)
         return 1
     print(f"Passed. Screenshots are in {args.out}.")
