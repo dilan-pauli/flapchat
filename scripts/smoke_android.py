@@ -144,6 +144,31 @@ def expect(what: str, value: float, ok: bool):
         raise Failure(f"{what} was {value:.1f}")
 
 
+def probe(phone: Phone):
+    def shown():
+        return True if "mInputShown=true" in adb("shell", "dumpsys", "input_method") else None
+
+    def caption() -> str:
+        dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
+        return str(re.findall(r'<node[^>]*?text="([^"]*)"[^>]*?class="android.widget.EditText"[^>]*?focused="(\w+)"', dump))
+
+    print("  before keyboard", caption())
+    phone.until("the keyboard", shown)
+    time.sleep(3)
+    screen = phone.screenshot("keyboard")
+    frames = adb("shell", "dumpsys", "window", "InputMethod")
+    print("  frames", re.findall(r"(?:mFrame|frame|touchable region|mGiven\w+|contentInsets)=?\S*", frames)[:12])
+    windows = adb("exec-out", "uiautomator", "dump", "--windows", "/dev/tty", check=False)
+    print("  windows", len(windows), re.findall(r'content-desc="([^"]{1,12})"[^>]*?bounds="([^"]+)"', windows)[:60])
+    for y in range(int(screen.height * 0.62), screen.height - 40, 45):
+        adb("shell", "input", "tap", str(screen.width * 45 // 100), str(y))
+        time.sleep(0.3)
+        print("  tapped y", y, caption())
+    adb("shell", "input", "text", "xyz")
+    time.sleep(1)
+    print("  after key events", caption())
+
+
 def loop(phone: Phone):
     phone.logged("first live frame")
     phone.see("Take photo")
@@ -156,7 +181,7 @@ def loop(phone: Phone):
     phone.see("Edit photo")
     plain = phone.screenshot("frozen")
     phone.tap("Edit photo")
-    time.sleep(2)
+    probe(phone)
     adb("shell", "input", "text", "hello%sfrom%sthe%ssmoke%stest")
     typing = phone.screenshot("typing")
     print(f"  while typing, changed at {typing.changes(plain)} % down the screen")
