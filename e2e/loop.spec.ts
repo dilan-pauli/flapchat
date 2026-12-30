@@ -126,3 +126,23 @@ test("swiping opens and closes the inbox without taking a photo", async ({ page 
   await expect(page.getByRole("heading", { name: "Inbox" })).not.toBeInViewport();
   await expect(page.getByLabel("Take photo")).toBeVisible();
 });
+
+test("a photo that can't be shown isn't used up", async ({ page }) => {
+  await page.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    let first = true;
+    HTMLImageElement.prototype.decode = function () {
+      if (!first) return decode.call(this);
+      first = false;
+      return Promise.reject(new Error("unreadable"));
+    };
+  });
+  await shoot(page);
+  await sendTo(page, "Robin");
+  await page.getByLabel("Inbox, 1 waiting").tap();
+
+  await page.getByRole("button", { name: /Robin/ }).tap();
+  await expect(page.getByRole("status")).toContainText("try again");
+  await page.getByRole("button", { name: /Robin/ }).tap();
+  await expect(page.getByRole("dialog", { name: /Photo from Robin/ })).toBeVisible();
+});

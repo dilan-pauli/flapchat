@@ -101,7 +101,12 @@ export function App() {
   };
 
   const open = async (snap: SnapSummary, tappedAt: number) => {
-    const photo = await inbox.open(snap.id);
+    let photo: HTMLImageElement | null;
+    try {
+      photo = await inbox.open(snap.id);
+    } catch {
+      return setNotice("That photo couldn't be opened. It's still here, so try again.");
+    }
     if (!photo) return;
     setViewing({ snap, photo });
     timing.afterPaint(() => timing.record("open", performance.now() - tappedAt));

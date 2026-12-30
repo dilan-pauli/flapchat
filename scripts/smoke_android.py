@@ -205,6 +205,9 @@ def loop(phone: Phone):
         raise Failure("the caption isn't a single bar across the photo")
     bar = range(int(changes[0][0] * 2) - 30, int(changes[0][1] * 2) - 30)
 
+    # The longest time, so that a slow emulator gets to look before it's gone.
+    phone.tap("Visible for 5 seconds.*")
+    phone.see("Visible for 10 seconds.*")
     phone.tap("Send to")
     phone.tap("Robin")
     phone.screenshot("send-sheet")
@@ -213,8 +216,16 @@ def loop(phone: Phone):
 
     phone.tap("Inbox, 1 waiting")
     phone.tap("Robin.+")
-    off = phone.screenshot("viewing").differences(captioned)
-    expect("opened photo, average difference from what was sent", sum(off) / len(off), sum(off) / len(off) < 6)
+    tapped = time.monotonic()
+
+    def opened():
+        off = Screen(adb("exec-out", "screencap", binary=True)).differences(captioned)
+        return off if sum(off) / len(off) < 6 else None
+
+    off = phone.until("the opened photo matching what was sent", opened)
+    print(f"  opened photo on screen within {time.monotonic() - tapped:.1f} s")
+    phone.screenshot("viewing")
+    expect("opened photo, average difference from what was sent", sum(off) / len(off), True)
     in_bar = sum(off[row] for row in bar) / len(bar)
     expect("the same within the caption", in_bar, in_bar < 12)
     phone.see("Nothing waiting.*")
