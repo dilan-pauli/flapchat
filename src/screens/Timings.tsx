@@ -55,15 +55,15 @@ export function Timings() {
             />
             <button disabled={!server.trim()}>Check HTTPS</button>
           </form>
-          <p>{results.https}</p>
+          <output>{results.https}</output>
           <button onClick={() => run("storage", async () => ((await device.diagnostics.storage()) ? "Secure storage works ✓" : "Secure storage failed"))}>
             Check storage
           </button>
-          <p>{results.storage}</p>
+          <output>{results.storage}</output>
           <button onClick={() => run("link", async () => (await device.diagnostics.returnLink(), "Waiting…"))}>
             Check sign-in link
           </button>
-          <p>{results.link}</p>
+          <output>{results.link}</output>
         </div>
       )}
     </aside>

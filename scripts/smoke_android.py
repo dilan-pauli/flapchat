@@ -318,6 +318,7 @@ def explain(phone: Phone):
     print("Main thread:", main_thread.group()[:3000] if main_thread else stacks[:500])
     print("Camera service:", adb("shell", "dumpsys", "-t", "5", "media.camera", check=False)[:600])
     print("Screen contrast:", contrast)
+    print("App messages:", [line.split("RustStdoutStderr: ")[-1] for line in ours if "RustStdoutStderr" in line and "s_gl" not in line][-10:])
     print("On screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', dump) or dump[:300])
 
 
