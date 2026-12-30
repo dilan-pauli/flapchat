@@ -95,7 +95,10 @@ internal class CameraLayer(
         preview.previewStreamState.observe(activity) { state ->
             if (state != PreviewView.StreamState.STREAMING) return@observe
             if (coldStartMs == null) {
-                coldStartMs = (SystemClock.uptimeMillis() - Process.getStartUptimeMillis()).also(onReady)
+                val ms = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
+                Log.i(TAG, "first live frame after $ms ms")
+                coldStartMs = ms
+                onReady(ms)
             }
             if (showing == null) uncover()
         }
@@ -155,11 +158,14 @@ internal class CameraLayer(
                     result.completeExceptionally(error ?: IllegalStateException("no image"))
                     return
                 }
+                Log.i(TAG, "shot $id ready, ${photo.width}x${photo.height} after ${SystemClock.uptimeMillis() - startedAt} ms")
                 result.complete(photo)
                 activity.runOnUiThread { if (showing == id) showStill(photo) }
             }
         })
-        return Shot(id, SystemClock.uptimeMillis() - startedAt)
+        val frozenMs = SystemClock.uptimeMillis() - startedAt
+        Log.i(TAG, "shot $id frozen in $frozenMs ms")
+        return Shot(id, frozenMs)
     }
 
     /** Back to the live preview. An unsent shot stays available to [compose]. */
@@ -181,7 +187,10 @@ internal class CameraLayer(
             done(runCatching {
                 val photo = checkNotNull(shot) { "that photo is no longer available" }
                     .get(FULL_CAPTURE_TIMEOUT_S, TimeUnit.SECONDS)
-                Triple(burnIn(photo, caption, top), photo.width, photo.height)
+                val startedAt = SystemClock.uptimeMillis()
+                val jpeg = burnIn(photo, caption, top)
+                Log.i(TAG, "shot $id finished, ${jpeg.size / 1024} KB in ${SystemClock.uptimeMillis() - startedAt} ms")
+                Triple(jpeg, photo.width, photo.height)
             })
         }
     }
