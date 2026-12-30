@@ -59,6 +59,18 @@ class Screen:
             for mine, theirs in zip(self.rows, other.rows)
         ]
 
+    def changes(self, other: "Screen") -> list[tuple[float, float]]:
+        """Bands that clearly differ, as percentages of the screen height."""
+        bands: list[tuple[int, int]] = []
+        for row, by in enumerate(self.differences(other), start=30):
+            if by <= 12:
+                continue
+            if bands and row - bands[-1][1] <= 3:
+                bands[-1] = (bands[-1][0], row)
+            else:
+                bands.append((row, row))
+        return [(first / 2, (last + 1) / 2) for first, last in bands]
+
     def png(self) -> bytes:
         def chunk(kind: bytes, body: bytes) -> bytes:
             return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
@@ -144,11 +156,16 @@ def loop(phone: Phone):
     phone.tap("Edit photo")
     time.sleep(2)
     adb("shell", "input", "text", "hello%sfrom%sthe%ssmoke%stest")
-    phone.screenshot("typing")
+    typing = phone.screenshot("typing")
+    print(f"  while typing, changed at {typing.changes(plain)} % down the screen")
+    phone.see("hello from the smoke test")
     adb("shell", "input", "keyevent", "BACK")
     captioned = phone.screenshot("captioned")
-    bar = [row for row, by in enumerate(captioned.differences(plain)) if by > 12]
-    expect("rows changed by the caption", len(bar), 2 <= len(bar) <= 20)
+    changes = captioned.changes(plain)
+    print(f"  once typed, changed at {changes} % down the screen")
+    if len(changes) != 1 or not 1 <= changes[0][1] - changes[0][0] <= 10:
+        raise Failure("the caption isn't a single bar across the photo")
+    bar = range(int(changes[0][0] * 2) - 30, int(changes[0][1] * 2) - 30)
 
     phone.tap("Send to")
     phone.tap("Robin")
@@ -206,7 +223,7 @@ def main() -> int:
         log = adb("logcat", "-d")
         (args.out / "logcat.txt").write_text(log)
         print("On screen:", re.findall(r'(?:text|content-desc)="([^"]+)"', adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)))
-        useful = re.compile(r"FATAL|AndroidRuntime: (?!Using|Leaving|Calling|Shutting|>>)|CameraLayer|CameraX|Tauri|chromium|RustStd|DEBUG +:")
+        useful = re.compile(r"FATAL|AndroidRuntime: (?!Using|Leaving|Calling|Shutting|>>)|CameraLayer|CameraX|ImeTracker|Tauri|chromium|RustStd|DEBUG +:")
         print("\n".join([line for line in log.splitlines() if useful.search(line)][-60:]))
         print(f"\nFAILED: {problem}", file=sys.stderr)
         return 1
