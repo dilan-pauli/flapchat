@@ -136,8 +136,15 @@ class Phone:
             found = re.search(r"touchable region=SkRegion\(\((\d+),(\d+),(\d+),(\d+)\)", adb("shell", "dumpsys", "window", "InputMethod"))
             return found and tuple(map(int, found.groups()))
 
-        left, top, right, bottom = self.until("the keyboard", keyboard)
-        time.sleep(1)
+        def settled():
+            # It's reported as shown while still sliding up, when taps would land on the photo.
+            before, frame = Screen(adb("exec-out", "screencap", binary=True)), keyboard()
+            time.sleep(0.5)
+            after = Screen(adb("exec-out", "screencap", binary=True))
+            covered = "onShown" in adb("logcat", "-d", "-s", "ImeTracker")
+            return frame if frame and covered and not after.changes(before) else None
+
+        left, top, right, bottom = self.until("the keyboard", settled)
         # Each row: its keys, how far across the first one is, and how far down the row is.
         rows = [("qwertyuiop", 0.05, 0.27), ("asdfghjkl", 0.1, 0.49), ("zxcvbnm", 0.2, 0.7), (" ", 0.5, 0.9)]
         taps = []
@@ -166,9 +173,17 @@ def expect(what: str, value: float, ok: bool):
         raise Failure(f"{what} was {value:.1f}")
 
 
+def cold_starts(phone: Phone, times: int):
+    """Starts from nothing, repeatedly: whatever goes wrong here goes wrong only sometimes."""
+    for _ in range(times):
+        adb("shell", "am", "force-stop", phone.app)
+        adb("logcat", "-b", "all", "-c", check=False)
+        adb("shell", "monkey", "-p", phone.app, "-c", "android.intent.category.LAUNCHER", "1")
+        phone.logged("first live frame")
+        phone.see("Take photo")
+
+
 def loop(phone: Phone):
-    phone.logged("first live frame")
-    phone.see("Take photo")
     contrast = phone.screenshot("camera").contrast()
     expect("contrast of the live camera", contrast, contrast > 20)
 
@@ -228,7 +243,7 @@ def explain(phone: Phone):
     dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
     pid = adb("shell", "pidof", phone.app, check=False).strip()
     ours = [line for line in log.splitlines() if f" {pid} " in line or "FATAL" in line or "ANR in" in line]
-    print("\n".join([line[:240] for line in ours if "RustStdoutStderr: s_gl" not in line][-80:]))
+    print("\n".join([line[:240] for line in ours if not re.search("RustStdoutStderr: s_gl|unlockImpl|Gralloc3|EGL_emulation", line)][-80:]))
     # Only test images allow this. It shows what a stuck app is waiting for.
     adb("root", check=False)
     adb("wait-for-device")
@@ -257,11 +272,9 @@ def main() -> int:
     # On a slow machine the home screen can stall, and its dialog would cover the app. Crashes and
     # stalls in the app itself are read from the log instead.
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
-    adb("logcat", "-b", "all", "-c", check=False)
-    adb("shell", "monkey", "-p", app, "-c", "android.intent.category.LAUNCHER", "1")
-
     phone = Phone(app, args.wait, args.out)
     try:
+        cold_starts(phone, 5)
         loop(phone)
         device_checks(phone)
     except (Failure, RuntimeError) as problem:

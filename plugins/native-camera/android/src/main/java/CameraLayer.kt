@@ -29,7 +29,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.doOnAttach
-import androidx.core.view.doOnLayout
+import androidx.core.view.doOnNextLayout
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "CameraLayer"
 private const val FULL_CAPTURE_TIMEOUT_S = 10L
+private const val RETRY_MS = 1000L
 
 /** Unsent shots kept in memory. Older ones are dropped, so a leak in the UI can't exhaust it. */
 private const val MAX_HELD_SHOTS = 3
@@ -72,6 +73,8 @@ internal class CameraLayer(
     /** The shot being captioned, or null when the preview is live. */
     private var showing: Int? = null
 
+    private var started = false
+    private var closed = false
     private var provider: ProcessCameraProvider? = null
     private var capture: ImageCapture? = null
 
@@ -104,12 +107,29 @@ internal class CameraLayer(
         }
     }
 
+    /**
+     * The page asks for this too, and usually while the camera is already opening. Binding a
+     * second time would make it start over, so only the first request counts.
+     */
     fun start(front: Boolean) {
+        if (started && front == frontFacing) return
+        started = true
         frontFacing = front
+        open()
+    }
+
+    private fun open() {
+        if (closed) return
         val pending = ProcessCameraProvider.getInstance(activity)
         pending.addListener({
-            provider = pending.get()
-            preview.doOnLayout { bind() }
+            try {
+                provider = pending.get()
+                bind()
+            } catch (error: Exception) {
+                // Another app or a busy phone can hold the camera service up. It comes back.
+                Log.w(TAG, "the camera could not be opened, trying again", error)
+                preview.postDelayed(::open, RETRY_MS)
+            }
         }, ContextCompat.getMainExecutor(activity))
     }
 
@@ -196,6 +216,7 @@ internal class CameraLayer(
     }
 
     fun close() {
+        closed = true
         provider?.unbindAll()
         worker.shutdown()
         shots.clear()
@@ -204,7 +225,12 @@ internal class CameraLayer(
     @OptIn(ExperimentalZeroShutterLag::class)
     private fun bind() {
         val provider = provider ?: return
-        val viewPort = preview.viewPort ?: return
+        if (closed) return
+        val viewPort = preview.viewPort ?: run {
+            Log.i(TAG, "waiting for the preview to be laid out")
+            preview.doOnNextLayout { bind() }
+            return
+        }
         val wanted = if (frontFacing) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         val selector = if (provider.hasCamera(wanted)) wanted else {
             frontFacing = !frontFacing
