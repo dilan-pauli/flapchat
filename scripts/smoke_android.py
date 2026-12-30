@@ -126,6 +126,28 @@ class Phone:
         adb("shell", "input", "tap", str(x), str(y))
         print(f"  tapped {name}")
 
+    def type(self, text: str):
+        """Taps keys on Android's stock keyboard. Injected key presses are no substitute: they
+        stop arriving once the on-screen keyboard attaches."""
+
+        def keyboard():
+            if "mInputShown=true" not in adb("shell", "dumpsys", "input_method"):
+                return None
+            found = re.search(r"touchable region=SkRegion\(\((\d+),(\d+),(\d+),(\d+)\)", adb("shell", "dumpsys", "window", "InputMethod"))
+            return found and tuple(map(int, found.groups()))
+
+        left, top, right, bottom = self.until("the keyboard", keyboard)
+        time.sleep(1)
+        # Each row: its keys, how far across the first one is, and how far down the row is.
+        rows = [("qwertyuiop", 0.05, 0.27), ("asdfghjkl", 0.1, 0.49), ("zxcvbnm", 0.2, 0.7), (" ", 0.5, 0.9)]
+        taps = []
+        for key in text:
+            keys, first, down = next(row for row in rows if key in row[0])
+            across = first + keys.index(key) / 10
+            taps.append(f"input tap {left + int((right - left) * across)} {top + int((bottom - top) * down)}")
+        adb("shell", "; ".join(taps))
+        print(f"  typed {text}")
+
     def see(self, name: str):
         self.until(f"“{name}” on screen", lambda: self.find(name))
         print(f"  saw {name}")
@@ -144,31 +166,6 @@ def expect(what: str, value: float, ok: bool):
         raise Failure(f"{what} was {value:.1f}")
 
 
-def probe(phone: Phone):
-    def shown():
-        return True if "mInputShown=true" in adb("shell", "dumpsys", "input_method") else None
-
-    def caption() -> str:
-        dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
-        return str(re.findall(r'<node[^>]*?text="([^"]*)"[^>]*?class="android.widget.EditText"[^>]*?focused="(\w+)"', dump))
-
-    print("  before keyboard", caption())
-    phone.until("the keyboard", shown)
-    time.sleep(3)
-    screen = phone.screenshot("keyboard")
-    frames = adb("shell", "dumpsys", "window", "InputMethod")
-    print("  frames", re.findall(r"(?:mFrame|frame|touchable region|mGiven\w+|contentInsets)=?\S*", frames)[:12])
-    windows = adb("exec-out", "uiautomator", "dump", "--windows", "/dev/tty", check=False)
-    print("  windows", len(windows), re.findall(r'content-desc="([^"]{1,12})"[^>]*?bounds="([^"]+)"', windows)[:60])
-    for y in range(int(screen.height * 0.62), screen.height - 40, 45):
-        adb("shell", "input", "tap", str(screen.width * 45 // 100), str(y))
-        time.sleep(0.3)
-        print("  tapped y", y, caption())
-    adb("shell", "input", "text", "xyz")
-    time.sleep(1)
-    print("  after key events", caption())
-
-
 def loop(phone: Phone):
     phone.logged("first live frame")
     phone.see("Take photo")
@@ -181,11 +178,10 @@ def loop(phone: Phone):
     phone.see("Edit photo")
     plain = phone.screenshot("frozen")
     phone.tap("Edit photo")
-    probe(phone)
-    adb("shell", "input", "text", "hello%sfrom%sthe%ssmoke%stest")
+    phone.type("hello there")
     typing = phone.screenshot("typing")
     print(f"  while typing, changed at {typing.changes(plain)} % down the screen")
-    phone.see("hello from the smoke test")
+    phone.see("Hello there")
     adb("shell", "input", "keyevent", "BACK")
     captioned = phone.screenshot("captioned")
     changes = captioned.changes(plain)
