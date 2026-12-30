@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["src-tauri", "plugins/*"]
+members = ["src-tauri", "crates/*", "plugins/*"]
 
 [workspace.package]
 version = "0.1.0"

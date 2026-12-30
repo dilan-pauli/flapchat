@@ -55,3 +55,18 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  matrix:
+    name: Two people on a real server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Start a Matrix server
+        run: |
+          scripts/test_server.sh "$RUNNER_TEMP/server" 8008 &
+          curl --silent --fail --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8008/_matrix/client/versions
+      - run: cargo test -p snap-core --locked -- --ignored
