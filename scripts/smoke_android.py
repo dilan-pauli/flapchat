@@ -233,11 +233,16 @@ def loop(phone: Phone):
     print(f"  while typing, changed at {typing.changes(plain)} % down the screen")
     phone.see("Hello there")
     adb("shell", "input", "keyevent", "BACK")
-    captioned = phone.screenshot("captioned")
-    changes = captioned.changes(plain)
+
+    def one_bar():
+        """The caption alone, once the keyboard has slid away."""
+        screen = Screen(adb("exec-out", "screencap", binary=True))
+        changes = screen.changes(plain)
+        return (screen, changes) if len(changes) == 1 and changes[0][1] - changes[0][0] <= 10 else None
+
+    captioned, changes = phone.until("the caption as a single bar across the photo", one_bar)
     print(f"  once typed, changed at {changes} % down the screen")
-    if len(changes) != 1 or not 1 <= changes[0][1] - changes[0][0] <= 10:
-        raise Failure("the caption isn't a single bar across the photo")
+    phone.screenshot("captioned")
     bar = range(int(changes[0][0] * 2) - 30, int(changes[0][1] * 2) - 30)
 
     # The longest time, so that a slow emulator gets to look before it's gone.
