@@ -115,6 +115,10 @@ class Phone:
 
     def visible(self, wanted):
         """The centres of everything on screen that `wanted` picks out."""
+        return [(x, y) for x, y, _ in self.nodes(wanted)]
+
+    def nodes(self, wanted):
+        """The same, each with the node itself."""
         dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
         if "<hierarchy" not in dump:
             return []
@@ -131,7 +135,7 @@ class Phone:
         for node in tree.iter("node"):
             left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds", "0 0 0 0")))
             if right > left and bottom > top and wanted(node):
-                found.append(((left + right) // 2, (top + bottom) // 2))
+                found.append(((left + right) // 2, (top + bottom) // 2, node))
         return found
 
     def find(self, name: str):
@@ -140,17 +144,49 @@ class Phone:
         return next(iter(self.visible(lambda n: any(re.fullmatch(name, n.get(k, "").strip(), re.S) for k in labels))), None)
 
     def fill(self, position: int, of: int, text: str):
-        """Fills a text field with key presses, which only arrive while there's no keyboard. Fields
-        in a page are found by their order, because Android leaves out their names."""
+        """Fills a text field with key presses, which can stop arriving once there's a keyboard.
+        Fields in a page are found by their order, because Android leaves out their names."""
+        # Android turns them back on by itself now and then.
+        for keyboard in adb("shell", "ime", "list", "-s").split():
+            adb("shell", "ime", "disable", keyboard)
 
         def fields():
-            found = self.visible(lambda n: n.get("class") == "android.widget.EditText")
-            return found if len(found) == of else None
+            return self.nodes(lambda n: n.get("class") == "android.widget.EditText")
 
-        x, y = self.until(f"{of} text fields", fields)[position]
+        x, y, node = self.until(f"{of} text fields", lambda: found if len(found := fields()) == of else None)[position]
+        empty = node.get("text", "")
         adb("shell", "input", "tap", str(x), str(y))
         time.sleep(1)
         adb("shell", "input", "text", f"'{text}'")
+        last = None
+
+        def complete():
+            """Types whatever is missing, once what did arrive has stopped changing."""
+            nonlocal last
+            # Filling in one field can bring up more below it, so there's no counting them here.
+            if len(found := fields()) <= position:
+                return None
+            node = found[position][2]
+            there = node.get("text", "")
+            there = "" if there == empty else there
+            # Passwords show as dots.
+            arrived = text[: len(there)] if node.get("password") == "true" else there
+            if arrived == text and len(there) == len(text):
+                return True
+            if not text.startswith(arrived) or len(there) > len(text):
+                raise Failure(f"typed “{text}” but the field has “{there}”")
+            if there != last:
+                last = there
+                return None
+            print(f"  only {len(there)} of {len(text)} characters arrived, typing the rest")
+            if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+                adb("shell", "input", "keyevent", "BACK")
+                time.sleep(1)
+            adb("shell", "input", "text", f"'{text[len(there):]}'")
+            last = None
+            return None
+
+        self.until(f"“{text}” in field {position + 1}", complete)
         print(f"  filled field {position + 1} of {of}")
 
     def tap(self, name: str):
