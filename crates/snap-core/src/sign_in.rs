@@ -32,6 +32,10 @@ pub struct App {
     pub website: Url,
     /// Where a browser goes to come back to the app, such as `com.example.app:/oauth`.
     pub return_url: Url,
+    /// Tells apart notifications for this app from those for any other.
+    pub id: String,
+    /// Passes notifications on from Matrix servers to phones' push services.
+    pub push_relay: Url,
 }
 
 /// The ways in that a server offers.
@@ -373,7 +377,8 @@ impl SignIn {
     }
 
     async fn open(&self, client: Client, stored: Stored) -> Result<Arc<Account>> {
-        Account::open(client, stored, self.root.clone(), self.vault.clone()).await
+        let app = self.app.clone();
+        Account::open(client, stored, self.root.clone(), self.vault.clone(), app).await
     }
 }
 

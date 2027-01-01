@@ -6,11 +6,13 @@ export interface Settings {
   recoveryAsked: string | null;
   /** Someone was signed in last time, so the camera can be shown before that has been confirmed. */
   signedIn: boolean;
+  /** Notifications have been offered. Android only lets an app ask a few times. */
+  notificationsAsked: boolean;
 }
 
 export const TIMES = [3, 5, 10];
 const KEY = "settings";
-const DEFAULTS: Settings = { seconds: 5, recoveryAsked: null, signedIn: false };
+const DEFAULTS: Settings = { seconds: 5, recoveryAsked: null, signedIn: false, notificationsAsked: false };
 
 function read(): Settings {
   try {

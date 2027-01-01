@@ -40,6 +40,8 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.core:core-ktx:1.17.0")
+    implementation("org.unifiedpush.android:connector:3.3.6")
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
     implementation("org.rustls:rustls-platform-verifier:${verifierVersion.get()}")
     implementation(project(":tauri-android"))
 }

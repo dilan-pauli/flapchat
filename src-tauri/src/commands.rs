@@ -9,9 +9,12 @@ use snap_core::{
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_native_camera::{Caption, NativeCameraExt};
-use tauri_plugin_native_platform::NativePlatformExt;
+use tauri_plugin_native_platform::{NativePlatformExt, identity};
 
-use crate::session::{Everything, Session};
+use crate::{
+    live::LIVE,
+    session::{Everything, Session},
+};
 
 /// What the page sees when something fails: one sentence, ready to show.
 #[derive(Debug, Serialize)]
@@ -37,8 +40,8 @@ fn unexpected(error: impl std::error::Error) -> Failure {
     Error::Other(error.to_string()).into()
 }
 
-fn account(session: &Session) -> Answer<Arc<Account>> {
-    session.account().ok_or_else(|| Error::SignedOut.into())
+fn account() -> Answer<Arc<Account>> {
+    LIVE.account().ok_or_else(|| Error::SignedOut.into())
 }
 
 #[derive(Serialize)]
@@ -50,7 +53,7 @@ pub struct About {
 #[tauri::command(async)]
 pub fn about(app: AppHandle) -> Answer<About> {
     Ok(About {
-        name: app.native_platform().identity().map_err(unexpected)?.name,
+        name: identity().map_err(unexpected)?.name,
         version: app.package_info().version.to_string(),
     })
 }
@@ -70,15 +73,14 @@ pub async fn restore(session: State<'_, Session>) -> Answer {
 // Signing in ----------------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn find_server(session: State<'_, Session>, typed: String) -> Answer<ServerInfo> {
-    Ok(session.sign_in().await?.find_server(&typed).await?)
+pub async fn find_server(typed: String) -> Answer<ServerInfo> {
+    Ok(LIVE.sign_in().await?.find_server(&typed).await?)
 }
 
 #[tauri::command]
 pub async fn sign_in(session: State<'_, Session>, username: String, password: String) -> Answer {
-    let sign_in = session.sign_in().await?;
-    let account = sign_in.with_password(&username, &password).await?;
-    session.adopt(account).await;
+    let account = LIVE.with_password(&username, &password).await?;
+    session.show_account(&account).await;
     Ok(())
 }
 
@@ -89,7 +91,7 @@ pub async fn sign_in_with_browser(
     session: State<'_, Session>,
     how: Browser,
 ) -> Answer {
-    let page = session.sign_in().await?.with_browser(how).await?;
+    let page = LIVE.sign_in().await?.with_browser(how).await?;
     session.went_to_browser().await;
     let opened = tauri::async_runtime::spawn_blocking(move || {
         app.native_platform().open_browser(page.as_str())
@@ -112,13 +114,13 @@ pub async fn sign_out(session: State<'_, Session>) -> Answer {
 }
 
 #[tauri::command]
-pub async fn create_recovery_key(session: State<'_, Session>) -> Answer<String> {
-    Ok(account(&session)?.create_recovery_key().await?)
+pub async fn create_recovery_key() -> Answer<String> {
+    Ok(account()?.create_recovery_key().await?)
 }
 
 #[tauri::command]
-pub async fn use_recovery_key(session: State<'_, Session>, key: String) -> Answer {
-    Ok(account(&session)?.use_recovery_key(&key).await?)
+pub async fn use_recovery_key(key: String) -> Answer {
+    Ok(account()?.use_recovery_key(&key).await?)
 }
 
 // Photos --------------------------------------------------------------------------------------
@@ -135,13 +137,12 @@ pub struct CaptionInput {
 #[tauri::command]
 pub async fn send_photo(
     app: AppHandle,
-    session: State<'_, Session>,
     shot: u32,
     caption: Option<CaptionInput>,
     to: Vec<OwnedUserId>,
     seconds: u32,
 ) -> Answer {
-    let account = account(&session)?;
+    let account = account()?;
     let caption = caption
         .map(|c| {
             BASE64_STANDARD
@@ -159,66 +160,57 @@ pub async fn send_photo(
 }
 
 #[tauri::command]
-pub async fn retry(session: State<'_, Session>, to: OwnedUserId) -> Answer {
-    Ok(account(&session)?.retry(&to).await?)
+pub async fn retry(to: OwnedUserId) -> Answer {
+    Ok(account()?.retry(&to).await?)
 }
 
 #[tauri::command]
-pub async fn discard_failed(session: State<'_, Session>, to: OwnedUserId) -> Answer {
-    Ok(account(&session)?.discard_failed(&to).await?)
+pub async fn discard_failed(to: OwnedUserId) -> Answer {
+    Ok(account()?.discard_failed(&to).await?)
 }
 
 /// Must return true before a photo is shown, which happens once for each.
 #[tauri::command]
-pub async fn reveal(session: State<'_, Session>, id: OwnedEventId) -> Answer<bool> {
-    Ok(account(&session)?.reveal(&id).await?)
+pub async fn reveal(id: OwnedEventId) -> Answer<bool> {
+    Ok(account()?.reveal(&id).await?)
 }
 
 #[tauri::command]
-pub fn close(session: State<Session>, id: OwnedEventId) -> Answer {
-    account(&session)?.close(&id);
+pub fn close(id: OwnedEventId) -> Answer {
+    account()?.close(&id);
     Ok(())
 }
 
 // Friends -------------------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn find_people(session: State<'_, Session>, typed: String) -> Answer<Vec<Person>> {
-    Ok(account(&session)?.search(&typed).await?)
+pub async fn find_people(typed: String) -> Answer<Vec<Person>> {
+    Ok(account()?.search(&typed).await?)
 }
 
 #[tauri::command]
-pub async fn add_friend(session: State<'_, Session>, id: OwnedUserId) -> Answer {
-    Ok(account(&session)?.add_friend(&id).await?)
+pub async fn add_friend(id: OwnedUserId) -> Answer {
+    Ok(account()?.add_friend(&id).await?)
 }
 
 #[tauri::command]
-pub async fn remove_friend(session: State<'_, Session>, id: OwnedUserId, block: bool) -> Answer {
-    Ok(account(&session)?.remove_friend(&id, block).await?)
+pub async fn remove_friend(id: OwnedUserId, block: bool) -> Answer {
+    Ok(account()?.remove_friend(&id, block).await?)
 }
 
 #[tauri::command]
-pub async fn accept_invite(session: State<'_, Session>, room: OwnedRoomId) -> Answer {
-    Ok(account(&session)?.accept(&room).await?)
+pub async fn accept_invite(room: OwnedRoomId) -> Answer {
+    Ok(account()?.accept(&room).await?)
 }
 
 #[tauri::command]
-pub async fn decline_invite(session: State<'_, Session>, room: OwnedRoomId, block: bool) -> Answer {
-    Ok(account(&session)?.decline(&room, block).await?)
-}
-
-// Coming and going ----------------------------------------------------------------------------
-
-#[tauri::command]
-pub fn set_awake(session: State<Session>, awake: bool) {
-    if let Some(account) = session.account() {
-        account.set_awake(awake);
-    }
+pub async fn decline_invite(room: OwnedRoomId, block: bool) -> Answer {
+    Ok(account()?.decline(&room, block).await?)
 }
 
 #[tauri::command]
-pub fn network_changed(session: State<Session>) {
-    if let Some(account) = session.account() {
+pub fn network_changed() {
+    if let Some(account) = LIVE.account() {
         account.network_changed();
     }
 }

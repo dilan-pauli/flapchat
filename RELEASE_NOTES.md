@@ -1,14 +1,14 @@
-Photos now really go to your friends, over any Matrix server.
+Notifications: hear about new photos and friend requests with the app closed.
 
-- Sign in with your server's own page, its single sign-on, or a password. Everything is set up in
-  the app the first time you open it.
-- Add friends by name or Matrix ID. They need this app too.
-- Photos are end-to-end encrypted, open once, and are then deleted from the server.
-- Sending carries on by itself if your connection drops or the app is closed.
-- A recovery key gets you back into your account on a new phone.
-- The timings and test buttons are gone.
+- After updating, open the app once. It asks whether to turn notifications on.
+- Tapping one takes you to the photo.
+- They can be turned off again in the app's settings.
+- Photos, captions and names stay private. The services that wake your phone only learn that
+  something arrived.
 
-There are no notifications yet: new photos arrive when you open the app.
+Phones without Google's services need a push app such as ntfy. Everything else works without one.
+
+Updates install over the version you have. There's no need to sign in again.
 
 For 64-bit ARM phones on Android 7 or later. Signed with this repository's shared key unless the
 repository's owner has added their own.

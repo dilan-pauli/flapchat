@@ -24,6 +24,8 @@ enable_registration_without_verification: true
 # Far shorter than usual, so that every test also covers replacing them.
 refreshable_access_token_lifetime: 2s
 user_directory: { search_all_users: true }
+# Where the tests listen for pushes. Servers don't normally send those to addresses like this.
+ip_range_whitelist: ['127.0.0.1/32']
 rc_message: { per_second: 1000, burst_count: 1000 }
 rc_registration: { per_second: 1000, burst_count: 1000 }
 rc_joins: { local: { per_second: 1000, burst_count: 1000 } }

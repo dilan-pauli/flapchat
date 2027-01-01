@@ -69,6 +69,8 @@ export interface AccountState {
   /** The server ended this session. */
   expired: boolean;
   recovery: "unknown" | "missing" | "locked" | "ready";
+  /** The server knows how to reach this phone while the app is closed. */
+  reachable: boolean;
   /** Most recent first. */
   friends: Friend[];
   invites: Invite[];
@@ -104,6 +106,11 @@ export const isFailure = (error: unknown): error is Failure =>
 export const explain = (error: unknown) => (isFailure(error) ? error.message : "Something went wrong. Please try again.");
 
 export type Permission = "granted" | "denied" | "ask";
+/**
+ * `ask` and `blocked` both lack Android's permission, but only `ask` can still be answered from
+ * here. `unavailable` is a phone with no push service, which is how messages reach a closed app.
+ */
+export type Notifications = "on" | "off" | "ask" | "blocked" | "unavailable";
 type Stop = () => void;
 
 /**
@@ -130,7 +137,6 @@ export interface Device {
     onChange(listener: (state: AppState) => void): Stop;
     /** Tries again to open an account that wouldn't. */
     restore(): Promise<void>;
-    setAwake(awake: boolean): Promise<void>;
     networkChanged(): Promise<void>;
   };
   signIn: {
@@ -160,6 +166,14 @@ export interface Device {
     remove(id: string, block: boolean): Promise<void>;
     accept(room: string): Promise<void>;
     decline(room: string, block: boolean): Promise<void>;
+  };
+  notifications: {
+    /** If they're on, this also keeps them working. Call it each time the app starts. */
+    state(): Promise<Notifications>;
+    turnOn(): Promise<Notifications>;
+    turnOff(): Promise<Notifications>;
+    /** Someone tapped a notification about this person. */
+    onOpened(listener: (id: string) => void): Stop;
   };
   insets: {
     current(): Promise<Insets>;

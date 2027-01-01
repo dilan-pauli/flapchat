@@ -5,7 +5,8 @@ import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import viewonce.camera.CameraWarmup
-import viewonce.platform.Tls
+import viewonce.platform.Native
+import viewonce.platform.Screen
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -15,8 +16,17 @@ class MainActivity : TauriActivity() {
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
     // Before Rust starts, because the first thing it does is go online.
-    System.loadLibrary("client_lib")
-    Tls.init(applicationContext)
+    Native.start(this)
     super.onCreate(savedInstanceState)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    Screen.shown(this)
+  }
+
+  override fun onStop() {
+    Screen.hidden()
+    super.onStop()
   }
 }

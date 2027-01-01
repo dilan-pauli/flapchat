@@ -1,10 +1,11 @@
-import type { AccountState, AppState, CameraState, Device, Failure, Friend, Outgoing, ServerInfo } from "./device";
+import type { AccountState, AppState, CameraState, Device, Failure, Friend, Notifications, Outgoing, ServerInfo } from "./device";
 
 /**
  * A stand-in for the phone: the webcam sits behind the page the way the native camera does, and
  * whoever you send a photo to sends it straight back. Never used in the app itself.
  *
- * Starts signed in. Add `?new` to the address for a first launch.
+ * Starts signed in. Add `?new` to the address for a first launch, and `?push=` with one of the
+ * notification states to begin with that one.
  */
 const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, autoplay: true });
 const still = document.createElement("canvas");
@@ -40,12 +41,15 @@ const newAccount = (id: string): AccountState => ({
   synced: true,
   expired: false,
   recovery: "ready",
+  reachable: true,
   friends: [],
   invites: [],
 });
 
 const app: AppState = { phase: "signedOut", inBrowser: false, problem: null, account: null };
-if (!new URLSearchParams(location.search).has("new")) {
+const query = new URLSearchParams(location.search);
+let notifications = (query.get("push") ?? (query.has("new") ? "ask" : "on")) as Notifications;
+if (!query.has("new")) {
   app.phase = "signedIn";
   app.account = {
     ...newAccount("@me:example.org"),
@@ -178,7 +182,6 @@ export const browser: Device = {
     current: async () => structuredClone(app),
     onChange: (listener) => on(changed, listener),
     restore: async () => {},
-    setAwake: async () => {},
     networkChanged: async () => {},
   },
   signIn: {
@@ -287,6 +290,17 @@ export const browser: Device = {
     decline: async (room) => {
       account().invites = account().invites.filter((i) => i.room !== room);
       publish();
+    },
+  },
+  notifications: {
+    state: async () => notifications,
+    turnOn: async () => (notifications = "on"),
+    turnOff: async () => (notifications = "off"),
+    onOpened: (listener) => {
+      // Tests do the tapping.
+      const tapped = (event: Event) => listener((event as CustomEvent<string>).detail);
+      addEventListener("notification-tapped", tapped);
+      return () => removeEventListener("notification-tapped", tapped);
     },
   },
   insets: { current: async () => ({ top: 0, bottom: 0, keyboard: 0 }), onChange: () => () => {} },

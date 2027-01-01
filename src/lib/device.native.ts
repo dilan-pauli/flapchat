@@ -1,6 +1,6 @@
 import { addPluginListener, convertFileSrc, invoke, type PluginListener } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AppState, CameraState, Device, Insets, Permission, Shot } from "./device";
+import type { AppState, CameraState, Device, Insets, Notifications, Permission, Shot } from "./device";
 
 const camera = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(`plugin:native-camera|${command}`, args);
 const platform = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(`plugin:native-platform|${command}`, args);
@@ -9,6 +9,8 @@ const platform = <T>(command: string, args?: Record<string, unknown>) => invoke<
 function subscribe(pending: Promise<PluginListener | (() => void)>): () => void {
   return () => void pending.then((l) => (typeof l === "function" ? l() : l.unregister()));
 }
+
+const notifications = async (command: string) => (await platform<{ state: Notifications }>(command)).state;
 
 const toPermission = ({ camera }: { camera: string }): Permission =>
   camera === "granted" ? "granted" : camera === "denied" ? "denied" : "ask";
@@ -30,7 +32,6 @@ export const native: Device = {
     current: () => invoke("state"),
     onChange: (listener) => subscribe(listen<AppState>("state", (event) => listener(event.payload))),
     restore: () => invoke("restore"),
-    setAwake: (awake) => invoke("set_awake", { awake }),
     networkChanged: () => invoke("network_changed"),
   },
   signIn: {
@@ -58,6 +59,18 @@ export const native: Device = {
     remove: (id, block) => invoke("remove_friend", { id, block }),
     accept: (room) => invoke("accept_invite", { room }),
     decline: (room, block) => invoke("decline_invite", { room, block }),
+  },
+  notifications: {
+    state: () => notifications("notifications"),
+    turnOn: () => notifications("turn_on_notifications"),
+    turnOff: () => notifications("turn_off_notifications"),
+    onOpened: (listener) => {
+      const take = () => void platform<{ about?: string }>("take_opened").then(({ about }) => about && listener(about));
+      const listening = addPluginListener("native-platform", "opened", take);
+      // The tap may be what started the app, long before this page was listening.
+      void listening.then(take);
+      return subscribe(listening);
+    },
   },
   insets: {
     current: () => platform<Insets>("insets"),

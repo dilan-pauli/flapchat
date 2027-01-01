@@ -29,8 +29,26 @@ And what it can't do:
 - **Someone determined can keep a copy**, with a screenshot, a second camera or a modified app.
 - **The encrypted file may stay on the server** until the server clears out old media. Without the
   deleted key nobody can read it.
-- **No notifications yet.** Photos arrive when you open the app.
 - One friend at a time per chat: no groups, videos or stories.
+
+## Notifications
+
+They cover new photos and friend requests, and can be turned off in the app's settings. To reach a
+phone with the app closed, a message takes this route:
+
+1. Your server tells a relay that something happened.
+2. The relay passes that on to your phone's push service, which wakes the app.
+3. The app fetches and decrypts what's new from your server, and only then knows what to say.
+
+The relay and the push service learn that something arrived, when, how much is unread, and
+internal IDs that can include a server's name. They never see the photo, the caption or who sent it.
+
+The push service is Google's, unless you've installed another that supports
+[UnifiedPush](https://unifiedpush.org), such as [ntfy](https://ntfy.sh). Phones without Google's
+services need one of those. The relay is the UnifiedPush project's public one unless you change it
+under *Your own build*.
+
+Photos still arrive without any of this, as soon as you open the app.
 
 ## Signing in
 
@@ -53,6 +71,8 @@ Settings → Secrets and variables → Actions, and every build uses them:
 | `APP_NAME` | `View Once` | Shown under the icon |
 | `APP_WEBSITE` | `https://viewonce.example` | Shown by servers when signing in |
 | `APP_ID` | `example.viewonce.client` | Must start with the website's address, reversed |
+| `PUSH_RELAY` | | Your own relay from Matrix servers to push services |
+| `GOOGLE_RELAY`, `GOOGLE_RELAY_KEY` | | Your own relay to Google's push service, and its public key |
 
 The redirect address for signing in is the app ID's scheme followed by `:/oauth`, so
 `example.viewonce.client:/oauth` here. To build on a computer instead, copy
@@ -80,7 +100,7 @@ Raising the version in `src-tauri/tauri.conf.json` publishes a release, once the
 ```
 crates/snap-core/          Accounts, friends and photos over Matrix. Knows nothing about screens.
 plugins/native-camera/     The camera, underneath a see-through web page
-plugins/native-platform/   Secure storage, the browser round trip, sharing
+plugins/native-platform/   Secure storage, notifications, the browser round trip, sharing
 src-tauri/                 Joins the three together
 src/                       The interface
 ```

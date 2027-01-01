@@ -53,6 +53,9 @@ android {
         manifestPlaceholders["appName"] = identity("APP_NAME")
         manifestPlaceholders["appWebsite"] = appWebsite
         manifestPlaceholders["returnScheme"] = returnScheme
+        manifestPlaceholders["pushRelay"] = identity("PUSH_RELAY")
+        manifestPlaceholders["googleRelay"] = identity("GOOGLE_RELAY")
+        manifestPlaceholders["googleRelayKey"] = identity("GOOGLE_RELAY_KEY")
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

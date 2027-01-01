@@ -3,13 +3,23 @@
 
 mod common;
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use common::{PASSWORD, TestVault, plain_client, register, server, wait_for};
-use matrix_sdk::ruma::api::client::room::create_room::v3 as create_room;
+use matrix_sdk::{
+    config::SyncSettings,
+    ruma::{
+        api::client::{push::get_pushers, room::create_room::v3 as create_room},
+        events::room::message::RoomMessageEventContent,
+    },
+};
 use snap_core::*;
 use tempfile::TempDir;
-use tokio::{io::copy_bidirectional, net::TcpListener, sync::watch};
+use tokio::{
+    io::copy_bidirectional,
+    net::TcpListener,
+    sync::{mpsc, watch},
+};
 
 /// Starts like a JPEG, and is easy to recognise if it ever ends up on disk.
 const PHOTO: &[u8] = b"\xFF\xD8\xFF\xE0 wish you were here, wish you were here";
@@ -20,6 +30,7 @@ struct Phone {
     vault: Arc<TestVault>,
     connected: watch::Sender<bool>,
     address: String,
+    push_relay: String,
 }
 
 impl Phone {
@@ -48,6 +59,7 @@ impl Phone {
             vault: Arc::default(),
             connected,
             address,
+            push_relay: "http://127.0.0.1:9/_matrix/push/v1/notify".into(),
         }
     }
 
@@ -56,6 +68,8 @@ impl Phone {
             name: "Test phone".into(),
             website: "https://viewonce.example".parse().unwrap(),
             return_url: "example.viewonce.client:/oauth".parse().unwrap(),
+            id: "example.viewonce.client".into(),
+            push_relay: self.push_relay.parse().unwrap(),
         };
         SignIn::new(self.folder.path().into(), self.vault.clone(), app)
     }
@@ -64,11 +78,20 @@ impl Phone {
         let sign_in = self.sign_in();
         let info = sign_in.find_server(&self.address).await.unwrap();
         assert!(info.password && !info.oauth);
-        sign_in.with_password(name, PASSWORD).await.unwrap()
+        let account = sign_in.with_password(name, PASSWORD).await.unwrap();
+        account.set_awake(true);
+        account
     }
 
     /// Kills the app and opens it again.
     async fn restart(&self, account: Arc<Account>) -> Arc<Account> {
+        let account = self.wake(account).await;
+        account.set_awake(true);
+        account
+    }
+
+    /// Kills the app, and starts it the way a push does: with nothing on screen.
+    async fn wake(&self, account: Arc<Account>) -> Arc<Account> {
         account.stop().await;
         drop(account);
         self.sign_in()
@@ -408,4 +431,150 @@ async fn being_signed_out_elsewhere_is_noticed() {
     let request = matrix_sdk::ruma::api::client::session::logout_all::v3::Request::new();
     other_app.send(request).await.unwrap();
     wait_for(&app, "the end", |s| s.expired).await;
+}
+
+/// Stands in for the relay between servers and push services. Returns its address, and what the
+/// server sends it.
+async fn relay() -> (String, mpsc::UnboundedReceiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!(
+        "http://{}/_matrix/push/v1/notify",
+        listener.local_addr().unwrap()
+    );
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let take = move |body: String| {
+        let sender = sender.clone();
+        async move {
+            let _ = sender.send(body);
+            axum::Json(serde_json::json!({ "rejected": [] }))
+        }
+    };
+    let app = axum::Router::new().route("/_matrix/push/v1/notify", axum::routing::post(take));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (address, receiver)
+}
+
+/// The next push that is about something, and what it's about.
+async fn next_push(pushes: &mut mpsc::UnboundedReceiver<String>) -> (String, OwnedEventId) {
+    let next = async {
+        loop {
+            let push = pushes.recv().await.unwrap();
+            if let Some(event) = read_push(push.as_bytes()) {
+                return (push, event.expect("sent straight from the server"));
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), next)
+        .await
+        .expect("the server never sent a push")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server"]
+async fn photos_are_announced_while_the_app_is_closed() {
+    const WITHIN: Duration = Duration::from_secs(20);
+    let (ann, ben) = (register("ann").await, register("ben").await);
+    let (ann_phone, mut ben_phone) = (Phone::new().await, Phone::new().await);
+    let (address, mut pushes) = relay().await;
+    ben_phone.push_relay = address;
+    let (ann_app, ben_app) =
+        tokio::join!(ann_phone.start(ann.as_str()), ben_phone.start(ben.as_str()));
+    let endpoint = "https://push.example.org/ben".to_owned();
+    ben_app.set_endpoint(Some(endpoint.clone())).await.unwrap();
+    wait_for(&ben_app, "the server knowing", |s| s.reachable).await;
+
+    // A friend request, with the app closed.
+    let ben_app = ben_phone.wake(ben_app).await;
+    ann_app.add_friend(&ben).await.unwrap();
+    let (_, event) = next_push(&mut pushes).await;
+    let name = ann.localpart().to_owned();
+    assert_eq!(
+        ben_app.check(Some(&event), WITHIN).await.unwrap(),
+        [Notice::Invite {
+            from: ann.clone(),
+            name: name.clone()
+        }]
+    );
+    assert_eq!(ben_app.check(Some(&event), WITHIN).await.unwrap(), []);
+    let room = ben_app.state().await.invites[0].room.clone();
+    ben_app.accept(&room).await.unwrap();
+
+    // Two photos, each waking the app from nothing. Neither push says more than that.
+    let mut ben_app = ben_app;
+    for count in 1..=2 {
+        ben_app = ben_phone.wake(ben_app).await;
+        ann_app
+            .send(PHOTO.into(), 5, vec![ben.clone()])
+            .await
+            .unwrap();
+        let (push, event) = next_push(&mut pushes).await;
+        for secret in [ann.as_str(), &name, "photo", "encrypted"] {
+            assert!(!push.contains(secret), "{secret} is in {push}");
+        }
+        assert!(push.contains(&endpoint));
+        assert_eq!(
+            ben_app.check(Some(&event), WITHIN).await.unwrap(),
+            [Notice::Photos {
+                from: ann.clone(),
+                name: name.clone(),
+                count
+            }]
+        );
+        assert_eq!(ben_app.check(None, WITHIN).await.unwrap(), []);
+    }
+
+    // An ordinary message from another app looks the same until it's decrypted.
+    let other_app = plain_client().await;
+    other_app
+        .matrix_auth()
+        .login_username(&ann, PASSWORD)
+        .send()
+        .await
+        .unwrap();
+    other_app.sync_once(SyncSettings::new()).await.unwrap();
+    let chat = other_app.get_room(&room).unwrap();
+    assert!(chat.encryption_state().is_encrypted());
+    chat.send(RoomMessageEventContent::text_plain("hi"))
+        .await
+        .unwrap();
+    let (_, event) = next_push(&mut pushes).await;
+    assert_eq!(ben_app.check(Some(&event), WITHIN).await.unwrap(), []);
+
+    // Without a connection there's no way to tell.
+    ben_phone.connected.send_replace(false);
+    let quick = Duration::from_secs(1);
+    assert!(ben_app.check(None, quick).await.is_err());
+    ben_phone.connected.send_replace(true);
+
+    // Photos that arrive on screen aren't mentioned afterwards.
+    ben_app.set_awake(true);
+    ann_app
+        .send(PHOTO.into(), 5, vec![ben.clone()])
+        .await
+        .unwrap();
+    wait_for(&ben_app, "a third photo", |s| {
+        s.friends[0].waiting.len() == 3
+    })
+    .await;
+    assert_eq!(ben_app.check(None, WITHIN).await.unwrap(), []);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    ben_app.set_awake(false);
+    assert_eq!(ben_app.check(None, WITHIN).await.unwrap(), []);
+
+    // Turned off.
+    let pushers = || async {
+        let client = plain_client().await;
+        let login = client.matrix_auth().login_username(&ben, PASSWORD);
+        login.send().await.unwrap();
+        let request = get_pushers::v3::Request::new();
+        client.send(request).await.unwrap().pushers.len()
+    };
+    assert_eq!(pushers().await, 1);
+    ben_app.set_endpoint(None).await.unwrap();
+    let gone = async {
+        while pushers().await > 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    tokio::time::timeout(WITHIN, gone).await.unwrap();
 }

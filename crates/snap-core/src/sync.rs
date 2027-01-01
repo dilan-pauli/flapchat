@@ -43,9 +43,22 @@ impl Account {
             if awake.wait_for(|awake| *awake).await.is_err() {
                 return;
             }
+            // Nudges are for requests already under way, so an older one has nothing to do.
+            tokio::select! {
+                biased;
+                () = self.nudges.sync.notified() => {}
+                () = std::future::ready(()) => {}
+            }
+            // Until we know we're connected, an answer now beats waiting for something to happen.
+            let online = self.status.lock().unwrap().connection == Connection::Online;
+            let patience = if online { LONG_POLL } else { Duration::ZERO };
+            let sync = async {
+                let _turn = self.syncing.lock().await;
+                self.sync_once(patience).await
+            };
             // Coming back to the app cancels a request that may have died in the background.
             let synced = tokio::select! {
-                synced = self.sync_once() => synced,
+                synced = sync => synced,
                 () = self.nudges.sync.notified() => continue,
             };
             match synced {
@@ -85,11 +98,10 @@ impl Account {
         news
     }
 
-    async fn sync_once(&self) -> Result<()> {
+    /// Only for whoever holds `syncing`. With nothing new, the server takes up to `patience` to
+    /// say so.
+    pub(crate) async fn sync_once(&self, patience: Duration) -> Result<()> {
         let since = self.journal.read().await.since.clone();
-        // Until we know we're connected, an answer now beats waiting for something to happen.
-        let online = self.status.lock().unwrap().connection == Connection::Online;
-        let patience = if online { LONG_POLL } else { Duration::ZERO };
         let mut settings = SyncSettings::new()
             .filter(v3::Filter::FilterDefinition(filter()))
             // Using this app says nothing about whether you want to chat.
@@ -312,6 +324,7 @@ impl News {
                     file: content.file,
                     seconds: content.seconds.clamp(1, 30),
                     at: outline.origin_server_ts,
+                    told: false,
                 }))
             }
             TimelineEventKind::Decrypted(_) => Some(Self::Irrelevant(outline.event_id)),

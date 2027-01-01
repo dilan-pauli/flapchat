@@ -1,44 +1,49 @@
 mod commands;
+mod live;
+#[cfg(target_os = "android")]
+mod push;
 mod session;
 
+use std::sync::Once;
+
+use live::LIVE;
 use session::Session;
 use snap_core::EventId;
-use tauri::{
-    Manager,
-    http::{Response, StatusCode, header},
-};
+use tauri::http::{Response, StatusCode, header};
 use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
+
+/// The Matrix library is kept quiet: it mentions people and rooms.
+fn log_to_phone() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let filter = Targets::new()
+            .with_target("snap_core", tracing::Level::INFO)
+            .with_target("client_lib", tracing::Level::INFO)
+            .with_target("matrix_sdk", tracing::Level::ERROR);
+        let output = tracing_subscriber::fmt::layer()
+            .without_time()
+            .with_ansi(false);
+        tracing_subscriber::registry()
+            .with(output)
+            .with(filter)
+            .init();
+    });
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Reaches the phone's log. The Matrix library is kept quiet: it mentions people and rooms.
-    let filter = Targets::new()
-        .with_target("snap_core", tracing::Level::INFO)
-        .with_target("client_lib", tracing::Level::INFO)
-        .with_target("matrix_sdk", tracing::Level::ERROR);
-    let output = tracing_subscriber::fmt::layer()
-        .without_time()
-        .with_ansi(false);
-    tracing_subscriber::registry()
-        .with(output)
-        .with(filter)
-        .init();
-
+    log_to_phone();
     tauri::Builder::default()
         .plugin(tauri_plugin_native_camera::init())
         .plugin(tauri_plugin_native_platform::init())
         // Photos reach the page as ordinary images. The browser decodes them off the main thread,
         // and they skip the message bridge, which on Android turns bytes into JSON.
-        .register_uri_scheme_protocol("snap", |context, request| {
+        .register_uri_scheme_protocol("snap", |_, request| {
             let id = request.uri().path().trim_start_matches('/');
             let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
-            let photo = EventId::parse(&*id).ok().and_then(|id| {
-                context
-                    .app_handle()
-                    .state::<Session>()
-                    .account()?
-                    .photo(&id)
-            });
+            let photo = EventId::parse(&*id)
+                .ok()
+                .and_then(|id| LIVE.account()?.photo(&id));
             let response = Response::builder().header(header::CACHE_CONTROL, "no-store");
             match photo {
                 Some(jpeg) => response
@@ -73,7 +78,6 @@ pub fn run() {
             commands::remove_friend,
             commands::accept_invite,
             commands::decline_invite,
-            commands::set_awake,
             commands::network_changed,
         ])
         .run(tauri::generate_context!())

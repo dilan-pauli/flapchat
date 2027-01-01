@@ -1,36 +1,34 @@
 package viewonce.platform
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
 import android.webkit.WebView
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.Insets
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
+import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
-private const val META_WEBSITE = "viewonce.website"
-private const val META_RETURN_SCHEME = "viewonce.returnScheme"
-
-@InvokeArg
-class SecretArgs {
-    lateinit var key: String
-    var value: String? = null
-}
+private const val NOTIFICATIONS = "notifications"
 
 @InvokeArg
 class UrlArgs {
@@ -47,19 +45,15 @@ class ReturnArgs {
     lateinit var handler: Channel
 }
 
-@TauriPlugin
+@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = NOTIFICATIONS)])
 class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
-    private val secrets by lazy { SecretStore(activity.applicationContext) }
-    private val meta by lazy {
-        activity.packageManager
-            .getApplicationInfo(activity.packageName, PackageManager.GET_META_DATA)
-            .metaData
-    }
-    private val returnScheme by lazy { meta.getString(META_RETURN_SCHEME).orEmpty() }
+    private val returnScheme by lazy { activity.setting("returnScheme") }
 
     private var returnHandler: Channel? = null
     /** A link that arrived before Rust was listening. */
     private var waitingReturn: String? = null
+    /** Who the notification that opened the app was about, until the page asks. */
+    private var about: String? = null
 
     override fun load(webView: WebView) {
         super.load(webView)
@@ -68,36 +62,6 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onNewIntent(intent: Intent) = receive(intent)
-
-    @Command
-    fun identity(invoke: Invoke) = run(invoke) {
-        invoke.resolve(
-            JSObject()
-                .put("name", activity.applicationInfo.loadLabel(activity.packageManager).toString())
-                .put("id", activity.packageName)
-                .put("website", meta.getString(META_WEBSITE))
-                .put("returnScheme", returnScheme),
-        )
-    }
-
-    @Command
-    fun secret(invoke: Invoke) = run(invoke) {
-        val args = invoke.parseArgs(SecretArgs::class.java)
-        invoke.resolve(JSObject().put("value", secrets.get(args.key)))
-    }
-
-    @Command
-    fun setSecret(invoke: Invoke) = run(invoke) {
-        val args = invoke.parseArgs(SecretArgs::class.java)
-        secrets.set(args.key, requireNotNull(args.value) { "nothing to save" })
-        invoke.resolve()
-    }
-
-    @Command
-    fun removeSecret(invoke: Invoke) = run(invoke) {
-        secrets.remove(invoke.parseArgs(SecretArgs::class.java).key)
-        invoke.resolve()
-    }
 
     /** A browser tab over the app: it shares the person's existing sign-ins, unlike a webview. */
     @Command
@@ -143,6 +107,49 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** Where notifications stand. If they're on, this also keeps them working. */
+    @Command
+    fun notifications(invoke: Invoke) = run(invoke) {
+        val permission = getPermissionState(NOTIFICATIONS)
+        val state = when {
+            !Subscription.possible(activity) -> "unavailable"
+            Subscription.isOff(activity) -> "off"
+            NotificationManagerCompat.from(activity).areNotificationsEnabled() -> "on"
+            // Before Android 13 nobody is asked, and only the phone's settings can change it.
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || permission == PermissionState.DENIED -> "blocked"
+            else -> "ask"
+        }
+        if (state == "on") Subscription.renew(activity)
+        invoke.resolve(JSObject().put("state", state))
+    }
+
+    @Command
+    fun turnOnNotifications(invoke: Invoke) = run(invoke) {
+        Subscription.setOff(activity, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissionForAlias(NOTIFICATIONS, invoke, "askedForNotifications")
+        } else {
+            notifications(invoke)
+        }
+    }
+
+    @PermissionCallback
+    fun askedForNotifications(invoke: Invoke) = notifications(invoke)
+
+    @Command
+    fun turnOffNotifications(invoke: Invoke) = run(invoke) {
+        Subscription.setOff(activity, true)
+        Subscription.end(activity)
+        Native.setEndpoint(null)
+        notifications(invoke)
+    }
+
+    @Command
+    fun takeOpened(invoke: Invoke) {
+        invoke.resolve(JSObject().put("about", about))
+        about = null
+    }
+
     /** Keeps the app, and its camera session, ready to come straight back. */
     @Command
     fun leave(invoke: Invoke) {
@@ -158,6 +165,13 @@ class PlatformPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun receive(intent: Intent?) {
+        // Android repeats the last one when the app is picked from the recent ones. Following it
+        // again would open a photo nobody asked for.
+        val repeated = intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        intent?.getStringExtra(EXTRA_ABOUT)?.takeUnless { repeated }?.let {
+            about = it
+            trigger("opened", JSObject())
+        }
         val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
         if (link.scheme != returnScheme) return
         // Used once. Otherwise recreating the activity would replay an old sign-in.

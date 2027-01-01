@@ -648,6 +648,7 @@ name = "client"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "jni 0.22.5",
  "percent-encoding",
  "serde",
  "serde_json",

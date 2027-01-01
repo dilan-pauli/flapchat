@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-turn-on-notifications"
+description = "Enables the turn_on_notifications command without any pre-configured scope."
+commands.allow = ["turn_on_notifications"]
+
+[[permission]]
+identifier = "deny-turn-on-notifications"
+description = "Denies the turn_on_notifications command without any pre-configured scope."
+commands.deny = ["turn_on_notifications"]

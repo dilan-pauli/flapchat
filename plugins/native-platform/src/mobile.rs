@@ -6,14 +6,9 @@ use tauri::{
     plugin::{PluginApi, PluginHandle},
 };
 
-use crate::{Error, Identity};
+use crate::Error;
 
 pub(crate) struct Backend<R: Runtime>(PluginHandle<R>);
-
-#[derive(Deserialize)]
-struct SecretReply {
-    value: Option<String>,
-}
 
 #[derive(Serialize)]
 struct ReturnArgs {
@@ -32,27 +27,6 @@ impl<R: Runtime> Backend<R> {
         #[cfg(target_os = "ios")]
         compile_error!("the iOS platform layer has not been written yet");
         Ok(Self(handle))
-    }
-
-    pub fn identity(&self) -> Result<Identity, Error> {
-        Ok(self.0.run_mobile_plugin("identity", ())?)
-    }
-
-    pub fn secret(&self, key: &str) -> Result<Option<String>, Error> {
-        let reply: SecretReply = self.0.run_mobile_plugin("secret", json!({ "key": key }))?;
-        Ok(reply.value)
-    }
-
-    pub fn set_secret(&self, key: &str, value: &str) -> Result<(), Error> {
-        Ok(self
-            .0
-            .run_mobile_plugin("setSecret", json!({ "key": key, "value": value }))?)
-    }
-
-    pub fn remove_secret(&self, key: &str) -> Result<(), Error> {
-        Ok(self
-            .0
-            .run_mobile_plugin("removeSecret", json!({ "key": key }))?)
     }
 
     pub fn open_browser(&self, url: &str) -> Result<(), Error> {

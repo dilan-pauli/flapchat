@@ -3,6 +3,7 @@ import { usePhotos } from "../hooks/usePhotos";
 import { useSwipe } from "../hooks/useSwipe";
 import { Flip, Tray } from "../icons";
 import { device, explain, type AccountState, type CameraState, type Friend, type Shot } from "../lib/device";
+import { settings } from "../lib/settings";
 import { AddFriend } from "./AddFriend";
 import { Editor, type Draft } from "./Editor";
 import { Expired } from "./Expired";
@@ -10,9 +11,12 @@ import { FriendSheet } from "./FriendSheet";
 import { Friends } from "./Friends";
 import { SendTo } from "./SendTo";
 import { Settings } from "./Settings";
+import { Sheet } from "./Sheet";
 import { Viewer } from "./Viewer";
 
 const DOUBLE_TAP_MS = 280;
+/** How long a tapped notification's photo may still take to arrive and open by itself. */
+const ARRIVAL_MS = 8000;
 const NOBODY: Friend[] = [];
 
 interface Viewing {
@@ -34,6 +38,9 @@ export function Home({ account, keyboard }: { account: AccountState | null; keyb
   const [chosen, setChosen] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [offering, setOffering] = useState(false);
+  /** Whose photo to show as soon as it's here. */
+  const [expected, setExpected] = useState<string | null>(null);
 
   const surface = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -56,6 +63,18 @@ export function Home({ account, keyboard }: { account: AccountState | null; keyb
     const timer = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  const signedIn = account?.id;
+  useEffect(() => {
+    if (!signedIn) return;
+    void device.notifications.state().then((state) => setOffering(state === "ask" && !settings.get().notificationsAsked));
+  }, [signedIn]);
+
+  const answerOffer = (yes: boolean) => {
+    settings.set({ notificationsAsked: true });
+    setOffering(false);
+    if (yes) void device.notifications.turnOn();
+  };
 
   const idle = !shot && !viewing && !page && !chosen;
   useSwipe(surface, panel, listOpen, idle, setListOpen);
@@ -108,6 +127,24 @@ export function Home({ account, keyboard }: { account: AccountState | null; keyb
     }
   };
 
+  useEffect(() => device.notifications.onOpened(setExpected), []);
+  useEffect(() => {
+    if (!expected || !signedIn) return;
+    // Nothing takes you away from a photo you've just taken.
+    if (shot || viewing) return setExpected(null);
+    setPage(null);
+    setChosen(null);
+    setListOpen(true);
+    const timer = setTimeout(() => setExpected(null), ARRIVAL_MS);
+    return () => clearTimeout(timer);
+  }, [expected, signedIn]);
+  useEffect(() => {
+    const friend = expected && idle && friends.find((f) => f.id === expected);
+    if (!friend || !photos.next(friend)?.ready) return;
+    setExpected(null);
+    void open(friend);
+  }, [expected, idle, friends]);
+
   const choose = (friend: Friend) => {
     const photo = photos.next(friend);
     if (!photo) setChosen(friend.id);
@@ -133,7 +170,8 @@ export function Home({ account, keyboard }: { account: AccountState | null; keyb
   const chosenFriend = friends.find((f) => f.id === chosen);
 
   return (
-    <div ref={surface} className="surface">
+    // Touching anything means you've moved on, and a photo mustn't open under your finger.
+    <div ref={surface} className="surface" onPointerDownCapture={() => setExpected(null)}>
       {!shot && (
         <section
           className="screen camera"
@@ -182,6 +220,14 @@ export function Home({ account, keyboard }: { account: AccountState | null; keyb
         <Viewer key={viewing.id} image={viewing.image} from={viewing.friend.name} seconds={viewing.seconds} onTap={advance} onDone={close} />
       )}
 
+      {offering && idle && !listOpen && !account?.expired && (
+        <Sheet label="Notifications" onClose={() => answerOffer(false)}>
+          <h2>Know when a photo arrives?</h2>
+          <p className="muted">You’ll hear about new photos and friend requests, even with the app closed.</p>
+          <button className="primary wide" onClick={() => answerOffer(true)}>Turn on notifications</button>
+          <button className="quiet" onClick={() => answerOffer(false)}>Not now</button>
+        </Sheet>
+      )}
       {account?.expired && !viewing && <Expired />}
       {notice && <p className="notice" role="status">{notice}</p>}
     </div>

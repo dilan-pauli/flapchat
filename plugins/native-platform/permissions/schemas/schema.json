@@ -331,6 +331,18 @@
           "markdownDescription": "Denies the leave command without any pre-configured scope."
         },
         {
+          "description": "Enables the notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-notifications",
+          "markdownDescription": "Enables the notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-notifications",
+          "markdownDescription": "Denies the notifications command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_app_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-app-settings",
@@ -379,10 +391,46 @@
           "markdownDescription": "Denies the share command without any pre-configured scope."
         },
         {
-          "description": "Screen insets, keyboard height, sharing and copying text, and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-share`\n- `allow-copy`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-register-listener`\n- `allow-remove-listener`",
+          "description": "Enables the take_opened command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-take-opened",
+          "markdownDescription": "Enables the take_opened command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the take_opened command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-take-opened",
+          "markdownDescription": "Denies the take_opened command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the turn_off_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-turn-off-notifications",
+          "markdownDescription": "Enables the turn_off_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the turn_off_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-turn-off-notifications",
+          "markdownDescription": "Denies the turn_off_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the turn_on_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-turn-on-notifications",
+          "markdownDescription": "Enables the turn_on_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the turn_on_notifications command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-turn-on-notifications",
+          "markdownDescription": "Denies the turn_on_notifications command without any pre-configured scope."
+        },
+        {
+          "description": "Screen insets, keyboard height, sharing and copying text, notifications, and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-share`\n- `allow-copy`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-notifications`\n- `allow-turn-on-notifications`\n- `allow-turn-off-notifications`\n- `allow-take-opened`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Screen insets, keyboard height, sharing and copying text, and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-share`\n- `allow-copy`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-register-listener`\n- `allow-remove-listener`"
+          "markdownDescription": "Screen insets, keyboard height, sharing and copying text, notifications, and a shortcut to the system's app settings.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-share`\n- `allow-copy`\n- `allow-open-app-settings`\n- `allow-leave`\n- `allow-notifications`\n- `allow-turn-on-notifications`\n- `allow-turn-off-notifications`\n- `allow-take-opened`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

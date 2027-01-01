@@ -1,7 +1,7 @@
 //! What must survive the app being killed at any moment: photos waiting to be opened, sent or
 //! deleted, and which ones have already been seen.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use matrix_sdk::ruma::{
     OwnedEventId, OwnedRoomId, OwnedTransactionId, OwnedUserId, events::room::EncryptedFile,
@@ -31,6 +31,12 @@ pub(crate) struct Contents {
     /// The latest photo sent to each person.
     pub sent: BTreeMap<OwnedUserId, Sent>,
     pub unreadable: VecDeque<Unreadable>,
+    /// Friend requests the person has seen or been notified of.
+    pub told_invites: BTreeSet<OwnedRoomId>,
+    /// Where this phone wants to be told about new things.
+    pub endpoint: Option<String>,
+    /// Where the server thinks that is.
+    pub reached: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,6 +48,9 @@ pub(crate) struct Received {
     pub seconds: u32,
     /// Milliseconds since 1970, according to the server.
     pub at: u64,
+    /// The person has seen that it's there, or been notified of it.
+    #[serde(default)]
+    pub told: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

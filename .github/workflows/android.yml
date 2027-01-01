@@ -23,6 +23,9 @@ jobs:
       APP_ID: ${{ vars.APP_ID }}
       APP_NAME: ${{ vars.APP_NAME }}
       APP_WEBSITE: ${{ vars.APP_WEBSITE }}
+      PUSH_RELAY: ${{ vars.PUSH_RELAY }}
+      GOOGLE_RELAY: ${{ vars.GOOGLE_RELAY }}
+      GOOGLE_RELAY_KEY: ${{ vars.GOOGLE_RELAY_KEY }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

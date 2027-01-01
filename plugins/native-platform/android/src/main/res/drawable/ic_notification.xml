@@ -1,0 +1,9 @@
+<!-- Android only uses its shape, and picks the colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.2"
+        android:pathData="M12,2.6a9.4,9.4 0,1 1,0 18.8a9.4,9.4 0,1 1,0 -18.8z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M12,6.4a5.6,5.6 0,1 1,0 11.2a5.6,5.6 0,1 1,0 -11.2z" />
+</vector>

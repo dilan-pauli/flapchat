@@ -1,12 +1,13 @@
 //! Who is signed in, and telling the page about it.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use snap_core::{Account, App, Error, Result, SignIn, State, Vault};
+use snap_core::{Account, Error, Result, State};
 use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_native_platform::NativePlatformExt;
-use tokio::sync::OnceCell;
+
+use crate::live::LIVE;
 
 /// Everything the page shows that doesn't come from the camera.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -40,8 +41,6 @@ struct Progress {
 
 pub struct Session {
     app: AppHandle,
-    sign_in: OnceCell<SignIn>,
-    account: RwLock<Option<Arc<Account>>>,
     progress: Mutex<Progress>,
     shown: tokio::sync::Mutex<Option<Everything>>,
 }
@@ -51,8 +50,6 @@ impl Session {
     pub fn begin(app: &AppHandle) {
         app.manage(Self {
             app: app.clone(),
-            sign_in: OnceCell::new(),
-            account: RwLock::default(),
             progress: Mutex::default(),
             shown: tokio::sync::Mutex::default(),
         });
@@ -73,12 +70,8 @@ impl Session {
 
     pub async fn restore(&self) {
         self.show(Progress::default()).await;
-        let restored = match self.sign_in().await {
-            Ok(sign_in) => sign_in.restore().await,
-            Err(error) => Err(error),
-        };
-        match restored {
-            Ok(Some(account)) => self.adopt(account).await,
+        match LIVE.open().await {
+            Ok(Some(account)) => self.show_account(&account).await,
             Ok(None) => self.show(Progress::signed_out(None)).await,
             Err(error) => {
                 tracing::error!(error = error.detail(), "couldn't open the account");
@@ -92,25 +85,8 @@ impl Session {
         }
     }
 
-    pub async fn sign_in(&self) -> Result<&SignIn> {
-        self.sign_in
-            .get_or_try_init(|| async {
-                let app = self.app.clone();
-                // Asks Android, which answers from another thread.
-                tauri::async_runtime::spawn_blocking(move || prepare(&app))
-                    .await
-                    .map_err(|e| Error::Other(e.to_string()))?
-            })
-            .await
-    }
-
-    pub fn account(&self) -> Option<Arc<Account>> {
-        self.account.read().unwrap().clone()
-    }
-
-    pub async fn adopt(&self, account: Arc<Account>) {
+    pub async fn show_account(&self, account: &Arc<Account>) {
         let mut changes = account.changes();
-        *self.account.write().unwrap() = Some(account);
         self.show(Progress {
             phase: Phase::SignedIn,
             ..Default::default()
@@ -136,12 +112,12 @@ impl Session {
     async fn returned(&self, link: &str) {
         let outcome = async {
             let link = Url::parse(link).map_err(|_| Error::Interrupted)?;
-            self.sign_in().await?.returned(link).await
+            LIVE.returned(link).await
         };
         match outcome.await {
-            Ok(account) => self.adopt(account).await,
+            Ok(account) => self.show_account(&account).await,
             // An old link, opened again. Nothing to do with the account that's here.
-            Err(_) if self.account().is_some() => {}
+            Err(_) if LIVE.account().is_some() => {}
             Err(error) => {
                 tracing::warn!(error = error.detail(), "sign-in failed");
                 self.show(Progress::signed_out(Some(error))).await;
@@ -150,17 +126,13 @@ impl Session {
     }
 
     pub async fn cancel_sign_in(&self) -> Result<()> {
-        self.sign_in().await?.cancel().await;
+        LIVE.sign_in().await?.cancel().await;
         self.show(Progress::signed_out(None)).await;
         Ok(())
     }
 
     pub async fn sign_out(&self) -> Result<()> {
-        match self.account() {
-            Some(account) => account.sign_out().await?,
-            None => self.sign_in().await?.wipe().await?,
-        }
-        *self.account.write().unwrap() = None;
+        LIVE.sign_out().await?;
         self.show(Progress::signed_out(None)).await;
         Ok(())
     }
@@ -171,7 +143,7 @@ impl Session {
     }
 
     pub async fn everything(&self) -> Everything {
-        let account = match self.account() {
+        let account = match LIVE.account() {
             Some(account) => Some(account.state().await),
             None => None,
         };
@@ -204,45 +176,5 @@ impl Progress {
             in_browser: false,
             problem: problem.map(|e| e.to_string()),
         }
-    }
-}
-
-fn prepare(app: &AppHandle) -> Result<SignIn> {
-    let broken = |e: &dyn std::error::Error| Error::Other(e.to_string());
-    let identity = app.native_platform().identity().map_err(|e| broken(&e))?;
-    let root = app.path().app_local_data_dir().map_err(|e| broken(&e))?;
-    Ok(SignIn::new(
-        root.join("accounts"),
-        Arc::new(PhoneVault(app.clone())),
-        App {
-            return_url: Url::parse(&identity.return_url()).map_err(|e| broken(&e))?,
-            website: Url::parse(&identity.website).map_err(|e| broken(&e))?,
-            name: identity.name,
-        },
-    ))
-}
-
-struct PhoneVault(AppHandle);
-
-impl Vault for PhoneVault {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        self.0
-            .native_platform()
-            .secret(key)
-            .map_err(|e| e.to_string())
-    }
-
-    fn set(&self, key: &str, value: &str) -> Result<(), String> {
-        self.0
-            .native_platform()
-            .set_secret(key, value)
-            .map_err(|e| e.to_string())
-    }
-
-    fn remove(&self, key: &str) -> Result<(), String> {
-        self.0
-            .native_platform()
-            .remove_secret(key)
-            .map_err(|e| e.to_string())
     }
 }

@@ -13,6 +13,9 @@
 
         <meta-data android:name="viewonce.website" android:value="${appWebsite}" />
         <meta-data android:name="viewonce.returnScheme" android:value="${returnScheme}" />
+        <meta-data android:name="viewonce.pushRelay" android:value="${pushRelay}" />
+        <meta-data android:name="viewonce.googleRelay" android:value="${googleRelay}" />
+        <meta-data android:name="viewonce.googleRelayKey" android:value="${googleRelayKey}" />
 
         <!-- Every change there is. Android would otherwise tear the screen down and build another,
              and Tauri doesn't attach plugins to the new one: no camera, and a blank page. -->

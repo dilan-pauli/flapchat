@@ -22,13 +22,10 @@ export function useAppState(): AppState {
     // Anything heard in the meantime is newer than this answer.
     void device.state.current().then((next) => heard || show(next));
 
-    const awake = () => void device.state.setAwake(!document.hidden);
     const online = () => void device.state.networkChanged();
-    document.addEventListener("visibilitychange", awake);
     addEventListener("online", online);
     return () => {
       stop();
-      document.removeEventListener("visibilitychange", awake);
       removeEventListener("online", online);
     };
   }, []);

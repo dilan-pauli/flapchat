@@ -192,6 +192,10 @@ fn sign_in(folder: &TempDir, vault: &Arc<TestVault>) -> SignIn {
         name: "Test phone".into(),
         website: "https://viewonce.example".parse().unwrap(),
         return_url: RETURN.parse().unwrap(),
+        id: "example.viewonce.client".into(),
+        push_relay: "https://push.example.org/_matrix/push/v1/notify"
+            .parse()
+            .unwrap(),
     };
     SignIn::new(folder.path().into(), vault.clone(), app)
 }
@@ -202,6 +206,7 @@ fn query(page: &Url, key: &str) -> Option<String> {
 
 /// Outlives several access tokens, then starts the app again with whatever was saved.
 async fn stays_signed_in(folder: &TempDir, vault: &Arc<TestVault>, account: Arc<Account>) {
+    account.set_awake(true);
     wait_for(&account, "first sync", |s| s.synced).await;
     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     account.stop().await;
@@ -211,6 +216,7 @@ async fn stays_signed_in(folder: &TempDir, vault: &Arc<TestVault>, account: Arc<
         .await
         .unwrap()
         .expect("still signed in");
+    account.set_awake(true);
     let online = |s: &State| s.connection == Connection::Online && !s.expired;
     wait_for(&account, "online after a restart", online).await;
     account.sign_out().await.unwrap();

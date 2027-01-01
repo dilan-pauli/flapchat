@@ -1,6 +1,6 @@
 ## Default Permission
 
-Screen insets, keyboard height, sharing and copying text, and a shortcut to the system's app settings.
+Screen insets, keyboard height, sharing and copying text, notifications, and a shortcut to the system's app settings.
 
 #### This default permission set includes the following:
 
@@ -9,6 +9,10 @@ Screen insets, keyboard height, sharing and copying text, and a shortcut to the 
 - `allow-copy`
 - `allow-open-app-settings`
 - `allow-leave`
+- `allow-notifications`
+- `allow-turn-on-notifications`
+- `allow-turn-off-notifications`
+- `allow-take-opened`
 - `allow-register-listener`
 - `allow-remove-listener`
 
@@ -95,6 +99,32 @@ Enables the leave command without any pre-configured scope.
 <td>
 
 Denies the leave command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:allow-notifications`
+
+</td>
+<td>
+
+Enables the notifications command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:deny-notifications`
+
+</td>
+<td>
+
+Denies the notifications command without any pre-configured scope.
 
 </td>
 </tr>
@@ -199,6 +229,84 @@ Enables the share command without any pre-configured scope.
 <td>
 
 Denies the share command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:allow-take-opened`
+
+</td>
+<td>
+
+Enables the take_opened command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:deny-take-opened`
+
+</td>
+<td>
+
+Denies the take_opened command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:allow-turn-off-notifications`
+
+</td>
+<td>
+
+Enables the turn_off_notifications command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:deny-turn-off-notifications`
+
+</td>
+<td>
+
+Denies the turn_off_notifications command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:allow-turn-on-notifications`
+
+</td>
+<td>
+
+Enables the turn_on_notifications command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`native-platform:deny-turn-on-notifications`
+
+</td>
+<td>
+
+Denies the turn_on_notifications command without any pre-configured scope.
 
 </td>
 </tr>

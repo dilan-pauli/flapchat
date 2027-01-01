@@ -38,6 +38,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         name: "Test friend".into(),
         website: "https://viewonce.example".parse()?,
         return_url: "example.viewonce.friend:/oauth".parse()?,
+        id: "example.viewonce.friend".into(),
+        push_relay: "https://push.example.org/_matrix/push/v1/notify".parse()?,
     };
     let sign_in = SignIn::new(
         folder.path().into(),
@@ -46,6 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     sign_in.find_server(&server).await?;
     let me = sign_in.with_password(&username, &password).await?;
+    me.set_awake(true);
     println!("signed in as {}", me.id());
 
     let mut changes = me.changes();

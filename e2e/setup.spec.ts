@@ -22,6 +22,10 @@ test("a new account, made on the server's own page", async ({ page }) => {
 
   // Straight to the camera, with somewhere to go from there.
   await expect(page.getByLabel("Take photo")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+  await page.waitForTimeout(400);
+  await picture(page, "4b-notifications");
+  await page.getByRole("button", { name: "Turn on notifications" }).tap();
   await page.getByLabel("Friends, 0 waiting").tap();
   await page.waitForTimeout(400);
   await picture(page, "5-nobody-yet");
@@ -76,8 +80,13 @@ test("recovery can wait, and is still there in settings", async ({ page }) => {
   await page.getByLabel("Password").fill("secret");
   await page.getByRole("button", { name: "Sign in" }).tap();
   await page.getByRole("button", { name: "Later" }).tap();
+  await page.getByRole("button", { name: "Not now" }).tap();
   await page.getByLabel("Friends, 0 waiting").tap();
   await page.getByRole("button", { name: "Settings" }).tap();
+  // So can notifications.
+  await expect(page.getByText("Off. Photos wait")).toBeVisible();
+  await page.getByRole("button", { name: "Turn on" }).tap();
+  await expect(page.getByText("On, for new photos")).toBeVisible();
   await page.getByRole("radio", { name: "10 seconds" }).tap();
   await picture(page, "9-settings");
   await page.getByRole("button", { name: "Enter key" }).tap();
@@ -135,4 +144,33 @@ test("tapping through several photos from one friend", async ({ page }) => {
   await page.touchscreen.tap(200, 400);
   await expect(viewer).toBeHidden();
   await expect(page.getByRole("button", { name: /^Robin/ })).toContainText("Sent just now");
+});
+
+test("tapping a notification shows that friend's photo", async ({ page }) => {
+  const tap = () => page.evaluate(() => dispatchEvent(new CustomEvent("notification-tapped", { detail: "@robin:example.org" })));
+  await page.goto("/");
+  await expect(page.getByLabel("Switch camera")).toBeEnabled();
+  await page.waitForFunction(() => (document.querySelector("video")?.videoWidth ?? 0) > 0);
+  await page.getByLabel("Take photo").tap();
+  // Not while there's one of your own to finish.
+  await tap();
+  await expect(page.getByRole("button", { name: "Send to" })).toBeVisible();
+  await page.getByRole("button", { name: "Send to" }).tap();
+  await page.getByRole("checkbox", { name: "Robin" }).tap();
+  await page.getByRole("dialog").getByRole("button", { name: /^Send/ }).tap();
+  await expect(page.getByLabel("Friends, 2 waiting")).toBeVisible();
+
+  await tap();
+  const viewer = page.getByRole("dialog", { name: /Photo from Robin/ });
+  await expect(viewer).toBeVisible();
+  await page.touchscreen.tap(200, 400);
+  await expect(viewer).toBeHidden();
+  await expect(page.getByRole("list", { name: "Friends", exact: true })).toBeVisible();
+});
+
+test("phones that can't have notifications say why", async ({ page }) => {
+  await page.goto("/?push=unavailable");
+  await page.getByLabel(/^Friends, \d+ waiting/).tap();
+  await page.getByRole("button", { name: "Settings" }).tap();
+  await expect(page.getByText("no push service")).toBeVisible();
 });

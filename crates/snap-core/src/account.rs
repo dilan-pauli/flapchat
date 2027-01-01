@@ -19,7 +19,7 @@ use tokio::{
 };
 
 use crate::{
-    Friend, Invite, Result, Vault,
+    App, Friend, Invite, Result, Vault,
     files::Files,
     journal::Journal,
     people::People,
@@ -38,6 +38,8 @@ pub struct State {
     /// The server ended this session. Nothing will work until signing in again.
     pub expired: bool,
     pub recovery: Recovery,
+    /// The server knows how to reach this phone while the app is closed.
+    pub reachable: bool,
     pub friends: Vec<Friend>,
     pub invites: Vec<Invite>,
 }
@@ -76,6 +78,7 @@ pub(crate) struct Nudges {
     pub outbox: Notify,
     pub burns: Notify,
     pub photos: Notify,
+    pub reach: Notify,
 }
 
 impl Nudges {
@@ -95,10 +98,13 @@ pub struct Account {
     pub(crate) photos: Mutex<HashMap<OwnedEventId, Arc<[u8]>>>,
     pub(crate) status: Mutex<Status>,
     pub(crate) nudges: Nudges,
-    /// False while the app is in the background.
+    /// Held while asking the server what's new. Two answers at once would undo each other.
+    pub(crate) syncing: tokio::sync::Mutex<()>,
+    /// True while the app is on screen.
     pub(crate) awake: watch::Sender<bool>,
     changes: watch::Sender<()>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    pub(crate) app: App,
     vault: Arc<dyn Vault>,
     stored: Stored,
     root: PathBuf,
@@ -110,6 +116,7 @@ impl Account {
         stored: Stored,
         root: PathBuf,
         vault: Arc<dyn Vault>,
+        app: App,
     ) -> Result<Arc<Self>> {
         let files = stored.home.files(&root)?;
         let journal = Journal::open(files.clone()).await;
@@ -149,9 +156,11 @@ impl Account {
                 expired: false,
             }),
             nudges: Nudges::default(),
-            awake: watch::Sender::new(true),
+            syncing: tokio::sync::Mutex::default(),
+            awake: watch::Sender::new(false),
             changes: watch::Sender::new(()),
             tasks: Mutex::default(),
+            app,
             vault,
             stored,
             root,
@@ -168,6 +177,8 @@ impl Account {
             tokio::spawn(self.clone().keep_sending()),
             tokio::spawn(self.clone().keep_burning()),
             tokio::spawn(self.clone().keep_fetching()),
+            tokio::spawn(self.clone().keep_told()),
+            tokio::spawn(self.clone().keep_reachable()),
             tokio::spawn(self.clone().watch_recovery()),
             tokio::spawn(self.clone().watch_session()),
         ];
@@ -192,13 +203,14 @@ impl Account {
 
     pub async fn state(&self) -> State {
         let id = self.id();
-        let (friends, invites) = {
+        let (friends, invites, reachable) = {
             let journal = self.journal.read().await;
             let people = self.people.read().unwrap();
             let photos = self.photos.lock().unwrap();
             (
                 people.friends(&journal, |event| photos.contains_key(event)),
                 people.invites.clone(),
+                journal.endpoint.is_some() && journal.endpoint == journal.reached,
             )
         };
         let status = self.status.lock().unwrap();
@@ -209,6 +221,7 @@ impl Account {
             synced: status.synced,
             expired: status.expired,
             recovery: self.recovery(),
+            reachable,
             friends,
             invites,
         }
@@ -227,13 +240,15 @@ impl Account {
         self.people.read().unwrap().clone()
     }
 
-    /// Call when the app comes to the front or leaves it. In the background it finishes what it
-    /// was doing and stops asking for more. Coming back checks for photos straight away.
+    /// Call when the app comes on screen or leaves it. Accounts open as if it weren't. Off screen
+    /// it finishes what it was doing and only asks for more when told to [`check`](Self::check).
+    /// Coming back looks for photos straight away.
     pub fn set_awake(&self, awake: bool) {
-        self.awake.send_replace(awake);
+        // First, so that it only interrupts a request from before.
         if awake {
             self.nudges.all();
         }
+        self.awake.send_replace(awake);
     }
 
     /// Call when the network comes back.

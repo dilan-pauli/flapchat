@@ -24,3 +24,6 @@ tauri-plugin-native-platform = { path = "../plugins/native-platform" }
 tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"

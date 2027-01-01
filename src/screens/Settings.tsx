@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { device, explain, type AccountState } from "../lib/device";
+import { device, explain, type AccountState, type Notifications } from "../lib/device";
 import { settings, TIMES } from "../lib/settings";
 import { Page } from "./Page";
 import { Recovery } from "./Recovery";
@@ -12,12 +12,33 @@ const RECOVERY = {
   ready: "You can get back in with your recovery key.",
 };
 
+const NOTIFICATIONS: Record<Notifications, string> = {
+  on: "On, for new photos and friend requests.",
+  off: "Off. Photos wait until you open the app.",
+  ask: "Off. Photos wait until you open the app.",
+  blocked: "Switched off in your phone’s settings.",
+  unavailable: "This phone has no push service. Install one, such as ntfy, then open this app again.",
+};
+
 export function Settings({ account, onClose }: { account: AccountState; onClose(): void }) {
   const [seconds, setSeconds] = useState(settings.get().seconds);
   const [about, setAbout] = useState("");
   const [recovering, setRecovering] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [notifications, setNotifications] = useState<Notifications | null>(null);
   useEffect(() => void device.about().then(({ name, version }) => setAbout(`${name} ${version}`)), []);
+  useEffect(() => {
+    // Again after coming back from the phone's own settings.
+    const check = () => void (document.hidden || device.notifications.state().then(setNotifications));
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+
+  const changeNotifications = async () => {
+    if (notifications === "blocked") return device.openAppSettings();
+    setNotifications(await (notifications === "on" ? device.notifications.turnOff() : device.notifications.turnOn()));
+  };
 
   if (recovering) return <Recovery account={account} fromSettings onDone={() => setRecovering(false)} />;
   const { recovery } = account;
@@ -38,6 +59,23 @@ export function Settings({ account, onClose }: { account: AccountState; onClose(
         </p>
         {(recovery === "missing" || recovery === "locked") && (
           <button className="small" onClick={() => setRecovering(true)}>{recovery === "missing" ? "Set up" : "Enter key"}</button>
+        )}
+      </div>
+
+      <h2>Notifications</h2>
+      <div className="card">
+        <p>
+          When the app is closed
+          <small>
+            {notifications === "on" && !account.reachable
+              ? "Setting up. This needs a connection to your server and your phone’s push service."
+              : notifications && NOTIFICATIONS[notifications]}
+          </small>
+        </p>
+        {notifications && notifications !== "unavailable" && (
+          <button className="small" onClick={() => void changeNotifications()}>
+            {notifications === "on" ? "Turn off" : notifications === "blocked" ? "Open settings" : "Turn on"}
+          </button>
         )}
       </div>
 
