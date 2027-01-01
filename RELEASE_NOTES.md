@@ -6,6 +6,9 @@ Notifications: hear about new photos and friend requests with the app closed.
 - Photos, captions and names stay private. The services that wake your phone only learn that
   something arrived.
 
+Also fixed: in rare cases a photo could go missing if the app was closed or lost its connection at
+the exact moment it arrived.
+
 Phones without Google's services need a push app such as ntfy. Everything else works without one.
 
 Updates install over the version you have. There's no need to sign in again.

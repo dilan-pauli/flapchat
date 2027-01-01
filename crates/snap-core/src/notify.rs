@@ -72,6 +72,10 @@ impl Account {
     async fn look(&self, event: Option<&EventId>) -> Result<()> {
         let mut failures = 0;
         let mut patience = Duration::ZERO;
+        // If the app died while asking, the server may give the next one to ask the same answer,
+        // from before this push. Synapse does for two minutes. That answer moves us on, so only
+        // the first can be a repeat.
+        let mut repeat = true;
         while !*self.awake.borrow() {
             // A request from when the app was on screen may have died since. It gives way.
             self.nudges.sync.notify_one();
@@ -88,6 +92,9 @@ impl Account {
                     continue;
                 }
                 Err(error) => return Err(error),
+            }
+            if std::mem::take(&mut repeat) {
+                continue;
             }
             let locked = match event {
                 Some(event) => {

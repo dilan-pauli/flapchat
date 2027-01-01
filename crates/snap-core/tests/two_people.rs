@@ -3,7 +3,14 @@
 
 mod common;
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use common::{PASSWORD, TestVault, plain_client, register, server, wait_for};
 use matrix_sdk::{
@@ -16,8 +23,8 @@ use matrix_sdk::{
 use snap_core::*;
 use tempfile::TempDir;
 use tokio::{
-    io::copy_bidirectional,
-    net::TcpListener,
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
     sync::{mpsc, watch},
 };
 
@@ -29,6 +36,8 @@ struct Phone {
     folder: TempDir,
     vault: Arc<TestVault>,
     connected: watch::Sender<bool>,
+    /// Answers to "what's new?" get lost on the way.
+    deaf: Arc<AtomicBool>,
     address: String,
     push_relay: String,
 }
@@ -39,16 +48,18 @@ impl Phone {
         let address = format!("http://{}", listener.local_addr().unwrap());
         let connected = watch::Sender::new(true);
         let state = connected.subscribe();
+        let deaf = Arc::new(AtomicBool::new(false));
+        let deafness = deaf.clone();
         tokio::spawn(async move {
-            while let Ok((mut near, _)) = listener.accept().await {
-                let mut state = state.clone();
+            while let Ok((near, _)) = listener.accept().await {
+                let (mut state, deaf) = (state.clone(), deafness.clone());
                 tokio::spawn(async move {
                     if !*state.borrow() {
                         return;
                     }
-                    let mut far = tokio::net::TcpStream::connect(server()).await.unwrap();
+                    let far = TcpStream::connect(server()).await.unwrap();
                     tokio::select! {
-                        _ = copy_bidirectional(&mut near, &mut far) => {}
+                        () = carry(near, far, &deaf) => {}
                         _ = state.wait_for(|connected| !connected) => {}
                     }
                 });
@@ -58,6 +69,7 @@ impl Phone {
             folder: TempDir::new().unwrap(),
             vault: Arc::default(),
             connected,
+            deaf,
             address,
             push_relay: "http://127.0.0.1:9/_matrix/push/v1/notify".into(),
         }
@@ -101,6 +113,13 @@ impl Phone {
             .expect("still signed in")
     }
 
+    /// Where the app keeps its place.
+    fn journal(&self) -> PathBuf {
+        let accounts = std::fs::read_dir(self.folder.path()).unwrap();
+        let mut journals = accounts.map(|a| a.unwrap().path().join("files/journal"));
+        journals.find(|j| j.exists()).expect("signed in")
+    }
+
     fn holds(&self, needle: &[u8]) -> bool {
         fn search(folder: &Path, needle: &[u8]) -> bool {
             std::fs::read_dir(folder).unwrap().any(|entry| {
@@ -113,6 +132,37 @@ impl Phone {
             })
         }
         search(self.folder.path(), needle)
+    }
+}
+
+async fn carry(near: TcpStream, far: TcpStream, deaf: &AtomicBool) {
+    let (mut near_in, mut near_out) = near.into_split();
+    let (mut far_in, mut far_out) = far.into_split();
+    let asking = AtomicBool::new(false);
+    let there = async {
+        let mut chunk = vec![0; 1 << 16];
+        while let Ok(n @ 1..) = near_in.read(&mut chunk).await {
+            let sync = chunk[..n].starts_with(b"GET /_matrix/client/v3/sync");
+            asking.store(sync, Ordering::SeqCst);
+            if far_out.write_all(&chunk[..n]).await.is_err() {
+                return;
+            }
+        }
+    };
+    let back = async {
+        let mut chunk = vec![0; 1 << 16];
+        while let Ok(n @ 1..) = far_in.read(&mut chunk).await {
+            if asking.load(Ordering::SeqCst) && deaf.load(Ordering::SeqCst) {
+                continue;
+            }
+            if near_out.write_all(&chunk[..n]).await.is_err() {
+                return;
+            }
+        }
+    };
+    tokio::select! {
+        () = there => {}
+        () = back => {}
     }
 }
 
@@ -479,7 +529,8 @@ async fn photos_are_announced_while_the_app_is_closed() {
     ben_phone.push_relay = address;
     let (ann_app, ben_app) =
         tokio::join!(ann_phone.start(ann.as_str()), ben_phone.start(ben.as_str()));
-    let endpoint = "https://push.example.org/ben".to_owned();
+    // Servers let one person at a time have an address.
+    let endpoint = format!("https://push.example.org/{}", ben.localpart());
     ben_app.set_endpoint(Some(endpoint.clone())).await.unwrap();
     wait_for(&ben_app, "the server knowing", |s| s.reachable).await;
 
@@ -577,4 +628,47 @@ async fn photos_are_announced_while_the_app_is_closed() {
         }
     };
     tokio::time::timeout(WITHIN, gone).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a server"]
+async fn nothing_is_missed_when_the_app_dies_while_asking() {
+    const WITHIN: Duration = Duration::from_secs(20);
+    let Pair {
+        ann: (_ann_phone, ann_app, ann),
+        ben: (ben_phone, ben_app, ben),
+    } = friends().await;
+    let send = || async {
+        let to = vec![ben.clone()];
+        ann_app.send(PHOTO.into(), 5, to).await.unwrap();
+        wait_for(&ann_app, "sent", |s| is(s, &ben, ActivityKind::Sent)).await;
+    };
+    let photos = |count| {
+        [Notice::Photos {
+            from: ann.clone(),
+            name: ann.localpart().to_owned(),
+            count,
+        }]
+    };
+
+    // Before it has written down what it got. The server has the same to say next time, which the
+    // Matrix library takes for old news.
+    let ben_app = ben_phone.wake(ben_app).await;
+    send().await;
+    let before = std::fs::read(ben_phone.journal()).unwrap();
+    assert_eq!(ben_app.check(None, WITHIN).await.unwrap(), photos(1));
+    ben_app.stop().await;
+    std::fs::write(ben_phone.journal(), before).unwrap();
+    let ben_app = ben_phone.wake(ben_app).await;
+    assert_eq!(ben_app.check(None, WITHIN).await.unwrap(), photos(1));
+
+    // Before it has the answer. The server repeats that one too, without what came after it.
+    send().await;
+    ben_phone.deaf.store(true, Ordering::SeqCst);
+    let quick = Duration::from_secs(1);
+    assert!(ben_app.check(None, quick).await.is_err());
+    ben_phone.deaf.store(false, Ordering::SeqCst);
+    send().await;
+    let ben_app = ben_phone.wake(ben_app).await;
+    assert_eq!(ben_app.check(None, WITHIN).await.unwrap(), photos(3));
 }

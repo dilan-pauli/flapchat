@@ -19,6 +19,7 @@ use matrix_sdk::{
         presence::PresenceState,
         uint,
     },
+    store::{StateStoreDataKey, StateStoreDataValue},
     sync::SyncResponse,
 };
 use serde::Deserialize;
@@ -101,7 +102,7 @@ impl Account {
     /// Only for whoever holds `syncing`. With nothing new, the server takes up to `patience` to
     /// say so.
     pub(crate) async fn sync_once(&self, patience: Duration) -> Result<()> {
-        let since = self.journal.read().await.since.clone();
+        let since = self.make_up().await?;
         let mut settings = SyncSettings::new()
             .filter(v3::Filter::FilterDefinition(filter()))
             // Using this app says nothing about whether you want to chat.
@@ -112,6 +113,36 @@ impl Account {
         };
         let response = self.client.sync_once(settings).await?;
         self.take_in(response, since).await
+    }
+
+    /// The Matrix library saves each answer before we can, and ignores it if the server repeats
+    /// it. When something came between the two, this gets what was in it another way. Returns
+    /// where to go on from.
+    async fn make_up(&self) -> Result<Option<String>> {
+        let since = self.journal.read().await.since.clone();
+        let reached = self
+            .client
+            .state_store()
+            .get_kv_data(StateStoreDataKey::SyncToken)
+            .await
+            .map_err(matrix_sdk::Error::from)?
+            .and_then(StateStoreDataValue::into_sync_token);
+        if reached.is_none() || reached == since {
+            return Ok(since);
+        }
+        tracing::warn!("making up for an answer that was never written down");
+        // A first sync doesn't go far back either.
+        let pages = if since.is_some() { PAGES } else { 1 };
+        let mut events = Vec::new();
+        for room in self.client.joined_rooms() {
+            if room.active_members_count() <= 2 {
+                events.extend(self.missed(&room, None, since.as_ref(), pages).await?);
+            }
+        }
+        self.record(events, reached.clone()).await?;
+        self.refresh_people().await;
+        self.read_again().await;
+        Ok(reached)
     }
 
     async fn take_in(&self, response: SyncResponse, since: Option<String>) -> Result<()> {
@@ -127,7 +158,7 @@ impl Account {
             if let (true, Some(from), Some(since)) =
                 (update.timeline.limited, update.timeline.prev_batch, &since)
             {
-                events.extend(self.missed(&room, Some(from), Some(since)).await?);
+                events.extend(self.missed(&room, Some(from), Some(since), PAGES).await?);
             }
             events.extend(
                 update
@@ -156,10 +187,11 @@ impl Account {
         room: &Room,
         from: Option<String>,
         to: Option<&String>,
+        pages: usize,
     ) -> Result<Vec<(Room, TimelineEvent)>> {
         let mut events = Vec::new();
         let mut from = from;
-        for _ in 0..PAGES {
+        for _ in 0..pages {
             let mut options = MessagesOptions::new(Direction::Backward);
             options.from = from;
             options.to = to.cloned();
@@ -178,7 +210,7 @@ impl Account {
 
     /// Looks for photos sent before we were in the room.
     pub(crate) async fn catch_up(&self, room: &Room) -> Result<()> {
-        let events = self.missed(room, None, None).await?;
+        let events = self.missed(room, None, None, PAGES).await?;
         self.record(events, None).await
     }
 
