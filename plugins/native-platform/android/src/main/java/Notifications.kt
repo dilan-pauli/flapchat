@@ -32,7 +32,7 @@ internal object Notifications {
     }
 
     fun showUnknown(context: Context) =
-        post(context, PHOTOS, "", "Something arrived", "Your server can’t be reached right now. Open the app to see what it is.")
+        post(context, PHOTOS, "", "Something arrived", "Open the app to see what it is.")
 
     fun clear(context: Context) = NotificationManagerCompat.from(context).cancelAll()
 
