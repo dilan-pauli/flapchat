@@ -119,6 +119,14 @@ class Phone:
         if "<hierarchy" not in dump:
             return []
         tree = ET.fromstring(dump[dump.index("<hierarchy") : dump.rindex(">") + 1])
+        # A stalled home screen says so on top of the app. If it's the app itself that stalled,
+        # `until` finds that in the log and fails, whatever happens to the dialog.
+        for node in tree.iter("node"):
+            if node.get("resource-id") == "android:id/aerr_wait":
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+                adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                print("  closed a dialog about something else not responding")
+                return []
         found = []
         for node in tree.iter("node"):
             left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds", "0 0 0 0")))
@@ -359,7 +367,7 @@ def explain(phone: Phone):
     dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
     pid = adb("shell", "pidof", phone.app, check=False).strip()
     ours = [line for line in log.splitlines() if f" {pid} " in line or "FATAL" in line or "ANR in" in line]
-    print("\n".join([line[:240] for line in ours if not re.search("RustStdoutStderr: s_gl|unlockImpl|Gralloc3|EGL_emulation", line)][-80:]))
+    print("\n".join([line[:240] for line in ours if not re.search("RustStdoutStderr: s_gl|unlockImpl|Gralloc3|EGL_emulation|CXCP|DeferrableSurface|MetadataImageReader|HWUI", line)][-80:]))
     # Only test images allow this. It shows what a stuck app is waiting for.
     adb("root", check=False)
     adb("wait-for-device")
